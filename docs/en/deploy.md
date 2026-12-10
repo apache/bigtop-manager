@@ -28,6 +28,25 @@ server:
   port: 8080  # Modify to desired port, default is 8080
 ```
 
+### Authentication Configuration
+Set the HTTP JWT secret for the Web UI, REST API, and MCP, and select the Server-to-Agent gRPC mode in the Server's `conf/application.yml`:
+
+```yaml
+bigtop-manager:
+  auth:
+    jwt:
+      secret: "CHANGE_ME_TO_A_STRONG_RANDOM_SECRET" # or set env var BIGTOP_MANAGER_JWT_SECRET
+grpc:
+  auth:
+    mode: jwt
+    certs-dir: conf/certs
+    auto-generate-certs: true
+```
+
+Use `jwt` (the default) for JWT over TLS, or `mtls` for mutual TLS. When `auto-generate-certs` is enabled, the Server initializes the credentials for the selected mode on startup. If the Server manages the CA signing key, it also issues a certificate for each Agent installed over SSH.
+
+To supply your own certificates, set `auto-generate-certs: false` and provide `ca.crt` in the Server's and Agents' certificate directories. Place `agent.crt` and `agent.key` on each Agent before installation. On the Server, provide `server-client.crt` and `server-client.key` for `mtls`, or `jwt-private.pem` and `jwt-public.pem` for `jwt`. In `jwt` mode, SSH installation copies `jwt-public.pem` to the Agents.
+
 ## Create MySQL User
 ```sql
 -- Create database (execute the second line first if password policy needs adjustment)

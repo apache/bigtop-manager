@@ -19,6 +19,7 @@
 package org.apache.bigtop.manager.stack.bigtop.v3_3_0.hadoop;
 
 import org.apache.bigtop.manager.common.shell.ShellResult;
+import org.apache.bigtop.manager.stack.core.annotations.CustomCommand;
 import org.apache.bigtop.manager.stack.core.exception.StackException;
 import org.apache.bigtop.manager.stack.core.spi.param.Params;
 import org.apache.bigtop.manager.stack.core.spi.script.AbstractServerScript;
@@ -152,6 +153,7 @@ public class NameNodeScript extends AbstractServerScript {
         return LinuxOSUtils.checkProcess(hadoopParams.getNameNodePidFile());
     }
 
+    @CustomCommand
     public ShellResult rebalanceHdfs(Params params) {
         HadoopParams hadoopParams = (HadoopParams) params;
         String cmd = MessageFormat.format("{0}/hdfs balancer", hadoopParams.binDir());
@@ -162,6 +164,7 @@ public class NameNodeScript extends AbstractServerScript {
         }
     }
 
+    @CustomCommand
     public ShellResult printTopology(Params params) {
         HadoopParams hadoopParams = (HadoopParams) params;
         String cmd = MessageFormat.format("{0}/hdfs dfsadmin -printTopology", hadoopParams.binDir());
