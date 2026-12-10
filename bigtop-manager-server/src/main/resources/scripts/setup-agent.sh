@@ -109,12 +109,103 @@ handle_tar_file() {
     fi
 }
 
+is_agent_deployed() {
+    [ -s "${TARGET_DIR}/.deployed.sha256" ] \
+        && [ -x "${TARGET_DIR}/bin/agent.sh" ] \
+        && [ -s "${TARGET_DIR}/bin/env.sh" ] \
+        && [ -s "${TARGET_DIR}/conf/application.yml" ] \
+        && [ -s "${TARGET_DIR}/conf/logback-spring.xml" ] \
+        && compgen -G "${TARGET_DIR}/libs/bigtop-manager-agent-*.jar" > /dev/null \
+        && (cd "${TARGET_DIR}" && sha256sum -c --status .deployed.sha256)
+}
+
+generate_deploy_manifest() {
+    (cd "${TARGET_DIR}" && find bin libs -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "${TARGET_DIR}/.deployed.sha256.tmp"
+    mv -f "${TARGET_DIR}/.deployed.sha256.tmp" "${TARGET_DIR}/.deployed.sha256"
+}
+
 deploy_agent() {
-    [ -d "$TARGET_DIR" ] && return 0
+    if is_agent_deployed; then
+        info "Agent already deployed at ${TARGET_DIR}"
+        return 0
+    fi
     handle_tar_file
     sudo mkdir -p "${TARGET_DIR}"
     sudo chown -R ${USER}:${GROUP} "${TARGET_DIR}"
+    # Clean only immutable program dirs and manifest; preserve conf/certs and logs
+    rm -rf "${TARGET_DIR}/bin" "${TARGET_DIR}/libs" "${TARGET_DIR}/.deployed.sha256" "${TARGET_DIR}/.deployed.sha256.tmp"
     tar -zxf "${TAR_FILE}" -C "${TARGET_DIR}" --strip-components=1
+    generate_deploy_manifest
+    if ! is_agent_deployed; then
+        rm -f "${TARGET_DIR}/.deployed.sha256"
+        error "Deployed agent directory integrity check failed at ${TARGET_DIR}"
+        exit 1
+    fi
+}
+
+provision_grpc_security() {
+    local staging_dir="./.grpc-security"
+    [ -d "$staging_dir" ] || return 0
+
+    mkdir -p "${TARGET_DIR}/conf/certs"
+    if [ -f "${staging_dir}/jwt-public.pem" ]; then
+        cp -f "${staging_dir}/jwt-public.pem" "${TARGET_DIR}/conf/certs/jwt-public.pem"
+        chmod 644 "${TARGET_DIR}/conf/certs/jwt-public.pem"
+    fi
+    if [ -f "${staging_dir}/ca.crt" ]; then
+        cp -f "${staging_dir}/ca.crt" "${TARGET_DIR}/conf/certs/ca.crt"
+        chmod 644 "${TARGET_DIR}/conf/certs/ca.crt"
+    fi
+    if [ -f "${staging_dir}/grpc-security.env" ]; then
+        cp -f "${staging_dir}/grpc-security.env" "${TARGET_DIR}/conf/grpc-security.env"
+        chmod 600 "${TARGET_DIR}/conf/grpc-security.env"
+    fi
+    rm -rf "$staging_dir"
+}
+
+require_nonempty_file() {
+    local file_path="$1"
+    local label="$2"
+    if [ ! -s "$file_path" ]; then
+        error "Missing or empty required gRPC security file (${label}): ${file_path}"
+        return 1
+    fi
+}
+
+validate_grpc_security() {
+    (
+        if [ -f "${TARGET_DIR}/conf/grpc-security.env" ]; then
+            # shellcheck disable=SC1091
+            source "${TARGET_DIR}/conf/grpc-security.env"
+        fi
+        local auth_mode="${GRPC_AUTH_MODE:-jwt}"
+        auth_mode=$(echo "$auth_mode" | tr '[:upper:]' '[:lower:]')
+        local certs_dir="${GRPC_CERTS_DIR:-${TARGET_DIR}/conf/certs}"
+        local jwt_pub="${GRPC_JWT_PUBLIC_KEY_PATH:-${certs_dir}/jwt-public.pem}"
+        local ca_crt="${GRPC_TLS_TRUST_CERT_COLLECTION_PATH:-${certs_dir}/ca.crt}"
+        local agent_crt="${GRPC_TLS_CERT_CHAIN_PATH:-${certs_dir}/agent.crt}"
+        local agent_key="${GRPC_TLS_PRIVATE_KEY_PATH:-${certs_dir}/agent.key}"
+
+        case "$auth_mode" in
+            jwt-notls)
+                require_nonempty_file "$jwt_pub" "jwt-public.pem"
+                ;;
+            jwt)
+                require_nonempty_file "$jwt_pub" "jwt-public.pem"
+                require_nonempty_file "$agent_crt" "agent.crt"
+                require_nonempty_file "$agent_key" "agent.key"
+                ;;
+            mtls)
+                require_nonempty_file "$ca_crt" "ca.crt"
+                require_nonempty_file "$agent_crt" "agent.crt"
+                require_nonempty_file "$agent_key" "agent.key"
+                ;;
+            *)
+                error "Unsupported GRPC_AUTH_MODE: ${auth_mode} (expected: jwt-notls, jwt, mtls)"
+                exit 1
+                ;;
+        esac
+    )
 }
 
 start() {
@@ -148,4 +239,6 @@ info "CHECK_VAL: $CHECK_VAL"
 
 # Run deployment
 deploy_agent
+provision_grpc_security
+validate_grpc_security
 start

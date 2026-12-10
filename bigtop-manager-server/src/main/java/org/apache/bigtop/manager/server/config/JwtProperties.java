@@ -23,7 +23,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import lombok.Data;
 
 @Data
-@ConfigurationProperties(prefix = "bigtop-manager.security.jwt")
+@ConfigurationProperties(prefix = "bigtop-manager.security.http.jwt")
 public class JwtProperties {
 
     /**

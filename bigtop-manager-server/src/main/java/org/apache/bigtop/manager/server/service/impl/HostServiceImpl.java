@@ -29,12 +29,16 @@ import org.apache.bigtop.manager.dao.query.HostQuery;
 import org.apache.bigtop.manager.dao.repository.ComponentDao;
 import org.apache.bigtop.manager.dao.repository.HostDao;
 import org.apache.bigtop.manager.dao.repository.RepoDao;
+import org.apache.bigtop.manager.grpc.auth.GrpcAuthConstants;
+import org.apache.bigtop.manager.grpc.auth.GrpcAuthMode;
+import org.apache.bigtop.manager.grpc.auth.PemKeyLoader;
 import org.apache.bigtop.manager.server.enums.ApiExceptionEnum;
 import org.apache.bigtop.manager.server.enums.HealthyStatusEnum;
 import org.apache.bigtop.manager.server.enums.HostAuthTypeEnum;
 import org.apache.bigtop.manager.server.enums.InstalledStatusEnum;
 import org.apache.bigtop.manager.server.exception.ApiException;
 import org.apache.bigtop.manager.server.grpc.GrpcClient;
+import org.apache.bigtop.manager.server.grpc.GrpcClientProperties;
 import org.apache.bigtop.manager.server.model.converter.ComponentConverter;
 import org.apache.bigtop.manager.server.model.converter.HostConverter;
 import org.apache.bigtop.manager.server.model.dto.HostDTO;
@@ -83,6 +87,9 @@ public class HostServiceImpl implements HostService {
 
     @Resource
     private RepoDao repoDao;
+
+    @Resource
+    private GrpcClientProperties grpcClientProperties;
 
     private final List<InstalledStatusVO> installedStatus = new CopyOnWriteArrayList<>();
 
@@ -317,6 +324,17 @@ public class HostServiceImpl implements HostService {
             return;
         }
 
+        String securityProvisionCmd = buildGrpcSecurityProvisionCommand(grpcClientProperties, path, hostname);
+        if (securityProvisionCmd != null) {
+            ShellResult provisionResult = execCommandOnRemoteHost(hostDTO, hostname, securityProvisionCmd);
+            if (provisionResult.getExitCode() != MessageConstants.SUCCESS_CODE) {
+                log.error("Unable to provision gRPC security files, hostname: {}, msg: {}", hostname, provisionResult);
+                installedStatusVO.setStatus(InstalledStatusEnum.FAILED);
+                installedStatusVO.setMessage(provisionResult.getErrMsg());
+                return;
+            }
+        }
+
         command = "./setup-agent.sh " + path + " " + repoUrl + " " + grpcPort;
         ShellResult result = execCommandOnRemoteHost(hostDTO, hostname, command);
         if (result.getExitCode() != MessageConstants.SUCCESS_CODE) {
@@ -327,6 +345,85 @@ public class HostServiceImpl implements HostService {
         }
 
         installedStatusVO.setStatus(InstalledStatusEnum.SUCCESS);
+    }
+
+    public static String buildGrpcSecurityProvisionCommand(
+            GrpcClientProperties clientProperties, String agentDir, String hostname) {
+        if (clientProperties == null) {
+            return null;
+        }
+
+        GrpcAuthMode authMode = clientProperties.resolveMode();
+        boolean tlsEnabled = authMode.isTlsEnabled();
+        String targetCertsDir = agentDir + "/bigtop-manager-agent/conf/certs";
+
+        StringBuilder cmd = new StringBuilder();
+        cmd.append("mkdir -p ./.grpc-security\n");
+
+        if (authMode.isJwt()) {
+            String publicKeyPem = PemKeyLoader.resolvePublicKeyPem(
+                    clientProperties.resolveJwtPublicKeyPath(), clientProperties.resolveJwtPrivateKeyPath());
+            if (publicKeyPem == null) {
+                log.warn(
+                        "Skipping automatic agent gRPC JWT public key provisioning for {}: "
+                                + "no public key found in certs-dir or alongside server private key",
+                        hostname);
+                return null;
+            }
+            cmd.append("cat << 'EOF' > ./.grpc-security/jwt-public.pem\n")
+                    .append(publicKeyPem)
+                    .append("EOF\n");
+        }
+
+        if (tlsEnabled) {
+            String caCertPath = clientProperties.resolveTrustCertCollectionPath();
+            if (caCertPath != null && !caCertPath.isBlank()) {
+                try {
+                    String caCertContent = java.nio.file.Files.readString(
+                            java.nio.file.Path.of(caCertPath), java.nio.charset.StandardCharsets.UTF_8);
+                    if (caCertContent.contains("-----BEGIN CERTIFICATE-----")
+                            && !caCertContent.contains("PRIVATE KEY")) {
+                        cmd.append("cat << 'EOF' > ./.grpc-security/ca.crt\n")
+                                .append(caCertContent.endsWith("\n") ? caCertContent : caCertContent + "\n")
+                                .append("EOF\n");
+                    }
+                } catch (Exception e) {
+                    log.warn("Failed to read CA certificate {} for agent provisioning", caCertPath, e);
+                }
+            }
+        }
+
+        cmd.append("cat << 'EOF' > ./.grpc-security/grpc-security.env\n");
+        if (hostname != null && !hostname.isBlank()) {
+            cmd.append("export GRPC_ADDRESS=")
+                    .append(shellQuote(hostname.trim()))
+                    .append("\n");
+        }
+        cmd.append("export GRPC_AUTH_MODE=")
+                .append(shellQuote(authMode.getConfigValue()))
+                .append("\n");
+        cmd.append("export GRPC_CERTS_DIR=").append(shellQuote(targetCertsDir)).append("\n");
+        if (authMode.isJwt()) {
+            GrpcClientProperties.Jwt jwt = clientProperties.getJwt();
+            String issuer =
+                    (jwt != null && jwt.getIssuer() != null && !jwt.getIssuer().isBlank())
+                            ? jwt.getIssuer().trim()
+                            : GrpcAuthConstants.DEFAULT_ISSUER;
+            cmd.append("export BIGTOP_MANAGER_SECURITY_GRPC_JWT_ISSUER=")
+                    .append(shellQuote(issuer))
+                    .append("\n");
+            cmd.append("export BIGTOP_MANAGER_SECURITY_GRPC_JWT_AUDIENCE=")
+                    .append(shellQuote(hostname))
+                    .append("\n");
+        }
+        cmd.append("EOF\n");
+        cmd.append("chmod 600 ./.grpc-security/grpc-security.env");
+        return cmd.toString();
+    }
+
+    private static String shellQuote(String value) {
+        String safe = value == null ? "" : value.replace("\r", "").replace("\n", "");
+        return "'" + safe.replace("'", "'\"'\"'") + "'";
     }
 
     private Boolean execAgentScript(Long hostId, String action) {
