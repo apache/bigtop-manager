@@ -88,7 +88,12 @@ public class HostController {
         return ResponseEntity.success(hostService.get(id));
     }
 
-    @Operation(summary = "update", description = "Update a host")
+    @Operation(
+            summary = "update",
+            description = "Update a host. Omit the authentication method and SSH credential fields to keep the "
+                    + "current SSH configuration. Supply credentials when switching to password or key authentication. "
+                    + "To update a key or its passphrase, supply the key contents or uploaded filename and the "
+                    + "matching passphrase if the key is encrypted. The key must be readable before it is saved.")
     @PutMapping("/{id}")
     public ResponseEntity<HostVO> update(@PathVariable Long id, @RequestBody @Validated HostReq hostReq) {
         HostDTO hostDTO = HostConverter.INSTANCE.fromReq2DTO(hostReq);

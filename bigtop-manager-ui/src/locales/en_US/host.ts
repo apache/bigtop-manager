@@ -31,6 +31,7 @@ export default {
   confirm_key_password: 'Confirm Key Password',
   username: 'Username',
   auth_method: 'Auth Method',
+  replace_credentials: 'Replace SSH credentials',
   password_auth: 'Password',
   key_auth: 'Key',
   ip_address: 'IP Address',

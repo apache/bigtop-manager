@@ -57,8 +57,13 @@
 
   const open = ref(false)
   const loading = ref(false)
+  const uploadingKey = ref(false)
   const fileName = ref('')
+  let keyUploadRevision = 0
   const mode = ref<ModeType>('ADD')
+  const savedAuthType = ref<string>()
+  const savedDetails = shallowRef<Pick<HostReq, 'desc' | 'sshPort' | 'grpcPort'>>({})
+  const replaceCredentials = ref(false)
   const formRef = ref<Comp.FormBuilderInstance | null>(null)
   const formValue = ref<HostReq & { hostname?: string }>({})
   const previewRef = ref<InstanceType<typeof ParsedPreview> | null>()
@@ -69,6 +74,14 @@
   })
 
   const isEdit = computed(() => mode.value === 'EDIT')
+  const isStoredHost = computed(() => isEdit.value && props.apiEditCaller)
+  const canKeepCredentials = computed(
+    () =>
+      isStoredHost.value &&
+      formValue.value.authType === savedAuthType.value &&
+      (savedAuthType.value === '1' || savedAuthType.value === '2')
+  )
+  const showCredentials = computed(() => !canKeepCredentials.value || replaceCredentials.value)
 
   /**
    * Validates SSH password confirmation.
@@ -165,13 +178,13 @@
       type: 'password',
       field: 'sshKeyPassword',
       label: t('host.key_password'),
-      required: true
+      required: !isStoredHost.value
     },
     {
       type: 'password',
       field: 'sshKeyPasswordAgain',
       label: t('host.confirm_key_password'),
-      required: true
+      required: !isStoredHost.value || !!(formValue.value.sshKeyPassword || formValue.value.sshKeyPasswordAgain)
     }
   ])
 
@@ -253,11 +266,11 @@
   const filterFormItems = computed((): FormItem[] => {
     const baseItems = [...formItems.value]
 
-    if (formValue.value.authType === '1') {
+    if (showCredentials.value && formValue.value.authType === '1') {
       baseItems.splice(2, 0, ...formItemsForSshPassword.value)
     }
 
-    if (formValue.value.authType === '2') {
+    if (showCredentials.value && formValue.value.authType === '2') {
       baseItems.splice(2, 0, ...formItemsForSshKeyPassword.value)
     }
 
@@ -266,10 +279,35 @@
 
   const editHost = async (hostConfig: HostReq) => {
     try {
-      const data = await updateHost(hostConfig)
+      const { id, authType, sshPort, grpcPort, desc } = hostConfig
+      const params: HostParams & { id: number } = { id }
+      if (desc !== savedDetails.value.desc) {
+        params.desc = desc
+      }
+      if (String(sshPort ?? '') !== String(savedDetails.value.sshPort ?? '')) {
+        params.sshPort = sshPort
+      }
+      if (String(grpcPort ?? '') !== String(savedDetails.value.grpcPort ?? '')) {
+        params.grpcPort = grpcPort
+      }
+      if (authType !== savedAuthType.value || replaceCredentials.value) {
+        params.authType = authType
+      }
+      if (showCredentials.value && authType === '1') {
+        params.sshPassword = hostConfig.sshPassword
+      } else if (showCredentials.value && authType === '2') {
+        if (hostConfig.inputType === '1') {
+          params.sshKeyFilename = hostConfig.sshKeyFilename
+        } else {
+          params.sshKeyString = hostConfig.sshKeyString
+        }
+        params.sshKeyPassword = hostConfig.sshKeyPassword
+      }
+
+      const data = await updateHost(params)
       if (data) {
         message.success(t('common.update_success'))
-        emits('onOk', mode.value, formValue.value)
+        emits('onOk', mode.value, data)
         handleCancel()
       }
     } catch (error) {
@@ -291,9 +329,11 @@
   }
 
   const handleOk = async () => {
+    if (uploadingKey.value) return
+    const uploadRevision = keyUploadRevision
     try {
       const validate = await formRef.value?.validate()
-      if (!validate) return
+      if (!validate || uploadRevision !== keyUploadRevision) return
 
       if (!isEdit.value) {
         previewRef.value?.parsed(props.currentHosts)
@@ -309,9 +349,17 @@
     }
   }
 
-  const handleCancel = () => {
-    formValue.value = { authType: '1', inputType: '1' }
+  const resetKeyUpload = () => {
+    keyUploadRevision++
+    uploadingKey.value = false
     fileName.value = ''
+  }
+
+  onBeforeUnmount(resetKeyUpload)
+
+  const handleCancel = () => {
+    resetKeyUpload()
+    formValue.value = { authType: '1', inputType: '1' }
     open.value = false
   }
 
@@ -323,26 +371,48 @@
     return true
   }
 
-  const customRequest = async (options: any) => {
-    const { file, onSuccess, onError } = options
+  const customRequest: UploadProps['customRequest'] = async ({ file, onSuccess, onError }) => {
+    if (!(file instanceof File)) {
+      const error = new Error(t('common.upload_failed'))
+      onError?.(error)
+      message.error(error.message)
+      return
+    }
+
+    const uploadRevision = ++keyUploadRevision
+    uploadingKey.value = true
+    formValue.value.sshKeyFilename = undefined
+    fileName.value = ''
     try {
       const formData = new FormData()
       formData.append('file', file)
       const data = await uploadFile(formData)
-      formValue.value!.sshKeyFilename = data
-      fileName.value = file.name
-      onSuccess(data, file)
-      message.success(t('common.upload_success'))
+      if (uploadRevision === keyUploadRevision) {
+        formValue.value.sshKeyFilename = data
+        fileName.value = file.name
+        message.success(t('common.upload_success'))
+      }
+      onSuccess?.(data)
     } catch (error) {
-      onError(error)
-      message.error(t('common.upload_failed'))
-      fileName.value = ''
+      const failureMessage = t('common.upload_failed')
+      if (uploadRevision === keyUploadRevision) {
+        message.error(failureMessage)
+      }
+      onError?.(error instanceof Error ? error : new Error(failureMessage))
+    } finally {
+      if (uploadRevision === keyUploadRevision) {
+        uploadingKey.value = false
+      }
     }
   }
 
   const handleOpen = async (type: ModeType, payload?: HostParams) => {
+    resetKeyUpload()
     open.value = true
     mode.value = type
+    savedAuthType.value = payload?.authType == null ? undefined : String(payload.authType)
+    savedDetails.value = { desc: payload?.desc, sshPort: payload?.sshPort, grpcPort: payload?.grpcPort }
+    replaceCredentials.value = false
 
     formValue.value = payload
       ? { ...payload, authType: `${payload?.authType ?? 1}`, inputType: `${payload?.inputType ?? 1}` }
@@ -362,6 +432,7 @@
       :title="titleMap[mode] && t(titleMap[mode])"
       :mask-closable="false"
       :confirm-loading="loading"
+      :ok-button-props="{ disabled: uploadingKey }"
       :centered="true"
       :destroy-on-close="true"
       :ok-text="t('common.confirm')"
@@ -369,6 +440,9 @@
       @ok="handleOk"
     >
       <div class="add-host-content">
+        <a-checkbox v-if="canKeepCredentials" v-model:checked="replaceCredentials" class="replace-credentials">
+          {{ t('host.replace_credentials') }}
+        </a-checkbox>
         <form-builder ref="formRef" v-model="formValue" :form-items="filterFormItems" :rules="rules">
           <template #sshKeyFilename="{ item }">
             <a-upload
@@ -392,6 +466,10 @@
 </template>
 
 <style lang="scss" scoped>
+  .replace-credentials {
+    margin-bottom: $space-sm;
+  }
+
   .filename {
     color: $color-primary;
     padding-inline: $space-sm;

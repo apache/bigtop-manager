@@ -20,7 +20,6 @@ package org.apache.bigtop.manager.server.service.impl;
 
 import org.apache.bigtop.manager.common.constants.MessageConstants;
 import org.apache.bigtop.manager.common.shell.ShellResult;
-import org.apache.bigtop.manager.common.utils.InstanceUtils;
 import org.apache.bigtop.manager.common.utils.ProjectPathUtils;
 import org.apache.bigtop.manager.dao.po.ComponentPO;
 import org.apache.bigtop.manager.dao.po.HostPO;
@@ -50,7 +49,6 @@ import org.apache.bigtop.manager.server.utils.RemoteSSHUtils;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
 
-import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
 
 import com.github.pagehelper.Page;
@@ -63,6 +61,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -156,31 +155,56 @@ public class HostServiceImpl implements HostService {
     @Override
     public HostVO update(Long id, HostDTO hostDTO) {
         HostPO hostPO = hostDao.findById(id);
-        HostPO convertedHostPO = HostConverter.INSTANCE.fromDTO2PO(hostDTO);
-        BeanUtils.copyProperties(convertedHostPO, hostPO, InstanceUtils.getNullProperties(convertedHostPO));
-        switch (HostAuthTypeEnum.fromCode(hostPO.getAuthType())) {
-            case PASSWORD -> {
-                hostPO.setSshPassword(hostDTO.getSshPassword());
-                hostPO.setSshKeyString(null);
-                hostPO.setSshKeyFilename(null);
-                hostPO.setSshKeyPassword(null);
-            }
-            case KEY -> {
-                hostPO.setSshPassword(null);
-                hostPO.setSshKeyString(hostDTO.getSshKeyString());
-                hostPO.setSshKeyFilename(hostDTO.getSshKeyFilename());
-                hostPO.setSshKeyPassword(hostDTO.getSshKeyPassword());
-            }
-            case NO_AUTH -> {
-                hostPO.setSshPassword(null);
-                hostPO.setSshKeyString(null);
-                hostPO.setSshKeyFilename(null);
-                hostPO.setSshKeyPassword(null);
-            }
+        if (hostPO == null) {
+            throw new ApiException(ApiExceptionEnum.HOST_NOT_FOUND);
         }
 
-        hostDao.updateById(hostPO);
+        HostPO changes = HostConverter.INSTANCE.fromDTO2UpdatePO(hostDTO);
+        changes.setId(id);
+        prepareSshUpdate(changes, hostDTO, hostPO.getAuthType());
+        hostDao.updateHost(changes);
         return get(id);
+    }
+
+    private void prepareSshUpdate(HostPO changes, HostDTO hostDTO, Integer previousAuthType) {
+        Integer requestedAuthType = hostDTO.getAuthType();
+        HostAuthTypeEnum authType =
+                HostAuthTypeEnum.fromCode(requestedAuthType == null ? previousAuthType : requestedAuthType);
+        boolean authTypeChanged = !authType.getCode().equals(previousAuthType);
+
+        switch (authType) {
+            case PASSWORD -> {
+                if (StringUtils.isNotEmpty(hostDTO.getSshPassword())) {
+                    changes.setAuthType(authType.getCode());
+                    changes.setSshPassword(hostDTO.getSshPassword());
+                } else if (authTypeChanged) {
+                    throw new ApiException(ApiExceptionEnum.HOST_SSH_CREDENTIALS_REQUIRED);
+                }
+            }
+            case KEY -> {
+                String keyFilename = StringUtils.defaultIfBlank(hostDTO.getSshKeyFilename(), null);
+                String keyString = StringUtils.defaultIfBlank(hostDTO.getSshKeyString(), null);
+                if (keyFilename != null || keyString != null) {
+                    String keyPassword = StringUtils.defaultIfEmpty(hostDTO.getSshKeyPassword(), null);
+                    try {
+                        RemoteSSHUtils.validatePrivateKey(keyFilename, keyString, keyPassword);
+                    } catch (IOException | GeneralSecurityException | IllegalArgumentException e) {
+                        throw new ApiException(ApiExceptionEnum.HOST_SSH_INVALID_KEY);
+                    }
+                    changes.setAuthType(authType.getCode());
+                    changes.setSshKeyFilename(keyFilename);
+                    changes.setSshKeyString(keyFilename == null ? keyString : null);
+                    changes.setSshKeyPassword(keyPassword);
+                } else if (authTypeChanged || hostDTO.getSshKeyPassword() != null) {
+                    throw new ApiException(ApiExceptionEnum.HOST_SSH_CREDENTIALS_REQUIRED);
+                }
+            }
+            case NO_AUTH -> {
+                if (authTypeChanged) {
+                    changes.setAuthType(authType.getCode());
+                }
+            }
+        }
     }
 
     @Override
@@ -352,14 +376,10 @@ public class HostServiceImpl implements HostService {
             throw new ApiException(ApiExceptionEnum.OPERATION_FAILED);
         }
 
-        // Update host status
-        if (action.equals("stop")) {
-            hostPO.setStatus(HealthyStatusEnum.UNHEALTHY.getCode());
-        } else {
-            hostPO.setStatus(HealthyStatusEnum.HEALTHY.getCode());
-        }
-
-        hostDao.updateById(hostPO);
+        HostPO changes = new HostPO();
+        changes.setId(hostId);
+        changes.setStatus((action.equals("stop") ? HealthyStatusEnum.UNHEALTHY : HealthyStatusEnum.HEALTHY).getCode());
+        hostDao.partialUpdateById(changes);
         return true;
     }
 

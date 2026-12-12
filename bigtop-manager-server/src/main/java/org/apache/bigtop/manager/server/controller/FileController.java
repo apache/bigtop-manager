@@ -33,12 +33,9 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.extern.slf4j.Slf4j;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 
 @Slf4j
 @Tag(name = "File Controller")
@@ -49,29 +46,22 @@ public class FileController {
     @Operation(summary = "upload key file", description = "Upload key file")
     @PostMapping("/upload-key")
     public ResponseEntity<String> uploadKeyFile(@RequestParam("file") MultipartFile file) {
+        Path filePath = null;
         try {
-            // Define the directory where the file will be saved
-            String uploadDir = ProjectPathUtils.getKeyStorePath();
-            Path uploadPath = Paths.get(uploadDir);
-
-            // Create the directory if it does not exist
-            if (!Files.exists(uploadPath)) {
-                Files.createDirectories(uploadPath);
+            Path uploadPath = Files.createDirectories(Path.of(ProjectPathUtils.getKeyStorePath()));
+            filePath = Files.createTempFile(uploadPath, "ssh-", ".key");
+            file.transferTo(filePath);
+        } catch (IOException | IllegalStateException e) {
+            if (filePath != null) {
+                try {
+                    Files.deleteIfExists(filePath);
+                } catch (IOException cleanupError) {
+                    e.addSuppressed(cleanupError);
+                }
             }
-
-            // Generate a unique filename
-            LocalDateTime now = LocalDateTime.now();
-            DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
-            String filename = now.format(formatter) + ".key";
-
-            // Save the file to the desired location
-            Path filePath = uploadPath.resolve(filename);
-            Files.copy(file.getInputStream(), filePath, StandardCopyOption.REPLACE_EXISTING);
-
-            return ResponseEntity.success(filename);
-        } catch (Exception e) {
             log.error("Upload key file failed: ", e);
             throw new ApiException(ApiExceptionEnum.FILE_UPLOAD_FAILED);
         }
+        return ResponseEntity.success(filePath.getFileName().toString());
     }
 }
