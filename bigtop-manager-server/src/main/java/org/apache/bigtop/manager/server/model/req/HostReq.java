@@ -44,16 +44,16 @@ public class HostReq {
     @Schema(example = "1")
     private Integer authType;
 
-    @Schema(example = "password")
+    @Schema(accessMode = Schema.AccessMode.WRITE_ONLY, example = "password")
     private String sshPassword;
 
-    @Schema(example = "sshKeyString")
+    @Schema(accessMode = Schema.AccessMode.WRITE_ONLY, example = "sshKeyString")
     private String sshKeyString;
 
-    @Schema(example = "id_rsa123")
+    @Schema(accessMode = Schema.AccessMode.WRITE_ONLY, example = "id_rsa123")
     private String sshKeyFilename;
 
-    @Schema(example = "password")
+    @Schema(accessMode = Schema.AccessMode.WRITE_ONLY, example = "password")
     private String sshKeyPassword;
 
     @Schema(example = "8835")

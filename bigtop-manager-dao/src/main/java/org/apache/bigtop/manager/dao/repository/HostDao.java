@@ -29,6 +29,8 @@ import java.util.List;
 
 public interface HostDao extends BaseDao<HostPO> {
 
+    int updateHost(@Param("changes") HostPO changes);
+
     List<HostPO> findByQuery(@Param("query") HostQuery query);
 
     HostPO findDetailsById(@Param("id") Long id);

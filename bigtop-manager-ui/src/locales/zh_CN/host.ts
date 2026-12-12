@@ -31,6 +31,7 @@ export default {
   confirm_key_password: '确认口令',
   username: '用户名',
   auth_method: '认证方式',
+  replace_credentials: '更换 SSH 凭据',
   password_auth: '密码',
   key_auth: '密钥',
   ip_address: 'IP 地址',

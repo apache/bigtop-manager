@@ -35,14 +35,6 @@ public class HostVO {
 
     private Integer authType;
 
-    private String sshPassword;
-
-    private String sshKeyString;
-
-    private String sshKeyFilename;
-
-    private String sshKeyPassword;
-
     private Integer grpcPort;
 
     private String ipv4;

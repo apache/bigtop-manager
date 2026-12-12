@@ -44,10 +44,6 @@ export interface HostVO {
   ipv4?: string
   ipv6?: string
   os?: string
-  sshKeyFilename?: string
-  sshKeyPassword?: string
-  sshKeyString?: string
-  sshPassword?: string
   sshPort?: number
   sshUser?: string
   status?: number
