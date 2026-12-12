@@ -29,10 +29,13 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import lombok.extern.slf4j.Slf4j;
 
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.ConstraintViolationException;
+import java.io.IOException;
 
 @Slf4j
 @RestControllerAdvice
@@ -42,6 +45,12 @@ public class GlobalExceptionHandler {
     public ResponseEntity<Void> exceptionHandler(Exception e) {
         log.error("Internal Server Error: ", e);
         return ResponseEntity.error(ResponseStatus.INTERNAL_SERVER_ERROR);
+    }
+
+    @ExceptionHandler(value = NoResourceFoundException.class)
+    public void exceptionHandler(NoResourceFoundException e, HttpServletResponse response) throws IOException {
+        log.debug("Resource not found: {}", e.getResourcePath());
+        response.sendError(HttpServletResponse.SC_NOT_FOUND);
     }
 
     @ExceptionHandler(value = ApiException.class)
