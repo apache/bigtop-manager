@@ -175,6 +175,7 @@
                         <testSource>${java.version}</testSource>
                         <testTarget>${java.version}</testTarget>
                         <encoding>${project.build.sourceEncoding}</encoding>
+                        <parameters>true</parameters>
                     </configuration>
                 </plugin>
 
