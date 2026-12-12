@@ -21,28 +21,21 @@ package org.apache.bigtop.manager.grpc.auth;
 import java.util.Locale;
 
 public enum GrpcAuthMode {
-    JWT_NOTLS("jwt-notls", false),
-    JWT("jwt", true),
-    MTLS("mtls", true);
+    JWT("jwt"),
+    MTLS("mtls");
 
     private final String configValue;
-    private final boolean tlsEnabled;
 
-    GrpcAuthMode(String configValue, boolean tlsEnabled) {
+    GrpcAuthMode(String configValue) {
         this.configValue = configValue;
-        this.tlsEnabled = tlsEnabled;
     }
 
     public String getConfigValue() {
         return configValue;
     }
 
-    public boolean isTlsEnabled() {
-        return tlsEnabled;
-    }
-
     public boolean isJwt() {
-        return this == JWT_NOTLS || this == JWT;
+        return this == JWT;
     }
 
     public boolean isMtls() {
@@ -60,6 +53,6 @@ public enum GrpcAuthMode {
             }
         }
         throw new IllegalArgumentException(
-                "Unsupported gRPC auth mode: '" + value + "'. Supported modes are: jwt-notls, jwt, mtls");
+                "Unsupported gRPC auth mode: '" + value + "'. Supported modes are: jwt, mtls");
     }
 }

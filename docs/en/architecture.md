@@ -69,26 +69,22 @@ graph LR
 
 ## gRPC Security Architecture
 
-The Server-to-Agent gRPC control plane is protected by a **fail-closed** outermost `AuthInterceptor` (executed before `TaskInterceptor` and all gRPC service handlers) together with optional or mandatory TLS transport encryption. Static shared tokens are not used.
+The Server-to-Agent gRPC control plane is protected by mandatory TLS transport encryption together with a **fail-closed** outermost `AuthInterceptor` (executed before `TaskInterceptor` and all gRPC service handlers). Static shared tokens and plaintext gRPC are not used.
 
 ### Supported Authentication Modes
 
-Configure `bigtop-manager.security.grpc.mode` and `certs-dir` on Server and Agent:
+Configure `bigtop-manager.security.grpc.mode` (default `jwt`) on the Server; Agents are automatically provisioned during host installation:
 
 | Mode | Transport Layer | Authentication Mechanism | Recommended Use Case |
 |------|-----------------|--------------------------|----------------------|
-| `jwt-notls` | Plaintext (no TLS) | Server signs a short-lived asymmetric JWT (`Ed25519`/`EdDSA` or `RSA`/`RS256`, default 60s TTL, unique `jti`) per RPC using its private key; Agent verifies signature, `iss`/`aud`/`exp`/`iat`, and `jti` anti-replay using only the public key. | Development/testing or isolated private networks where TLS certificates are not yet deployed. |
-| `jwt` (default) | One-way TLS **enabled automatically** | Same short-lived asymmetric JWT verification over an encrypted one-way TLS channel (Server verifies Agent certificate via `ca.crt`). | Production default: encrypts traffic, prevents lateral movement if an Agent host is compromised (Agents hold no signing secret), and avoids managing Server client certs. |
+| `jwt` (default) | One-way TLS **enabled automatically** | Server signs a short-lived asymmetric JWT (`Ed25519`/`EdDSA` or `RSA`/`RS256`, default 60s TTL, unique `jti`) per RPC over a one-way TLS channel (Server verifies Agent certificate via `ca.crt`); Agent verifies signature, `iss`/`aud`/`exp`/`iat`, and `jti` anti-replay using only the public key. | Production default: encrypts traffic, prevents lateral movement if an Agent host is compromised (Agents hold no signing secret), and avoids managing Server client certs. |
 | `mtls` | Mutual TLS **enabled automatically** (`ClientAuth.REQUIRE`) | TLS handshake enforces mutual X.509 certificate validation; Agent `AuthInterceptor` additionally verifies `SSLSession` peer certificates and optional `allowed-client-cns` allowlist. | Strict compliance environments requiring transport-layer mutual certificate authentication. |
 
 ```mermaid
 sequenceDiagram
     participant S as Bigtop Manager Server
     participant A as Bigtop Manager Agent (AuthInterceptor)
-    alt mode = jwt-notls
-        S->>A: gRPC call (plaintext) + Authorization: Bearer <short-lived asymmetric JWT>
-        A->>A: Verify signature (public key), exp/iat, iss/aud, jti anti-replay
-    else mode = jwt (default)
+    alt mode = jwt (default)
         S->>A: One-way TLS handshake (Server verifies Agent cert via CA)
         S->>A: gRPC call + Authorization: Bearer <short-lived asymmetric JWT>
         A->>A: Verify signature (public key), exp/iat, iss/aud, jti anti-replay

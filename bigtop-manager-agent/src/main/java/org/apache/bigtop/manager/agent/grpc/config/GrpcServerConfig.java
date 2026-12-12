@@ -59,15 +59,9 @@ public class GrpcServerConfig {
 
     static void configureTls(ServerBuilder<?> serverBuilder, GrpcSecurityProperties securityProperties) {
         GrpcAuthMode authMode = securityProperties.resolveMode();
-        boolean tlsEnabled = authMode.isTlsEnabled();
         String certChainPath = securityProperties.resolveCertChainPath();
         String privateKeyPath = securityProperties.resolvePrivateKeyPath();
         String trustCertCollectionPath = securityProperties.resolveTrustCertCollectionPath();
-
-        if (!tlsEnabled) {
-            log.warn("Agent gRPC mode is 'jwt-notls' (TLS disabled); use 'jwt' or 'mtls' in production.");
-            return;
-        }
 
         if (authMode.isMtls()
                 && (isBlank(certChainPath) || isBlank(privateKeyPath) || isBlank(trustCertCollectionPath))) {

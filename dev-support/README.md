@@ -43,6 +43,7 @@ Run the setup command, you will get `bigtop-manager/develop:rocky-8` image. It h
 ### **Step 4**: Build source & create cluster
 * Bigtop Manager UI、Bigtop Manager Server Debug Port、MariaDB Server are also exposed to local ports: 18080、15005、13306.
 * Docker hostnames are: bm-1、bm-2、bm-3 and etc.
+* Server automatically bootstraps gRPC keys and TLS certificates on startup and syncs them to Agents during host installation (defaults to `GRPC_AUTH_MODE=jwt`; override with `GRPC_AUTH_MODE=mtls` if needed).
 
 **RHEL (Rocky 8) :**
 ```shell

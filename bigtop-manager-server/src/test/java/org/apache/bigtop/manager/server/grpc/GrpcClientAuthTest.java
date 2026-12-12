@@ -34,13 +34,18 @@ import io.grpc.ClientInterceptor;
 import io.grpc.Metadata;
 import io.grpc.MethodDescriptor;
 
+import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.security.cert.CertificateFactory;
+import java.security.cert.X509Certificate;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -121,11 +126,6 @@ public class GrpcClientAuthTest {
         GrpcClientProperties jwtProps = new GrpcClientProperties();
         jwtProps.setMode("jwt");
         assertThrows(ApiException.class, () -> GrpcClient.buildChannelBuilder(TEST_HOST, "127.0.0.1", 8835, jwtProps));
-
-        GrpcClientProperties jwtNoTlsProps = new GrpcClientProperties();
-        jwtNoTlsProps.setMode("jwt-notls");
-        assertThrows(
-                ApiException.class, () -> GrpcClient.buildChannelBuilder(TEST_HOST, "127.0.0.1", 8835, jwtNoTlsProps));
     }
 
     @Test
@@ -162,5 +162,69 @@ public class GrpcClientAuthTest {
         assertTrue(cmd.contains("GRPC_AUTH_MODE='jwt'"));
         assertTrue(cmd.contains("GRPC_CERTS_DIR='/opt/bigtop-manager-agent/conf/certs'"));
         assertTrue(cmd.contains("BIGTOP_MANAGER_SECURITY_GRPC_JWT_AUDIENCE='" + TEST_HOST + "'"));
+    }
+
+    @Test
+    public void testBootstrapAutoGeneratesCredentialsAndPreservesExisting(@TempDir Path tempDir) throws Exception {
+        GrpcClientProperties disabledProps = new GrpcClientProperties();
+        disabledProps.setMode("mtls");
+        disabledProps.setCertsDir(tempDir.toString());
+        disabledProps.setAutoGenerateCerts(false);
+        GrpcSecurityBootstrap.ensureCredentials(disabledProps);
+        assertFalse(Files.exists(tempDir.resolve("ca.crt")));
+
+        GrpcClientProperties props = new GrpcClientProperties();
+        props.setMode("mtls");
+        props.setCertsDir(tempDir.toString());
+        props.setAutoGenerateCerts(true);
+        GrpcSecurityBootstrap.ensureCredentials(props);
+
+        Path caCert = tempDir.resolve("ca.crt");
+        Path caKey = tempDir.resolve("ca.key");
+        Path clientCert = tempDir.resolve("server-client.crt");
+        Path clientKey = tempDir.resolve("server-client.key");
+        assertTrue(Files.isRegularFile(caCert));
+        assertTrue(Files.isRegularFile(caKey));
+        assertTrue(Files.isRegularFile(clientCert));
+        assertTrue(Files.isRegularFile(clientKey));
+
+        // Verify generated mTLS certs are accepted by Netty SslContext in GrpcClient
+        assertNotNull(GrpcClient.buildChannelBuilder(TEST_HOST, "127.0.0.1", 8835, props));
+
+        // Re-running bootstrap must never overwrite existing files
+        String originalCa = Files.readString(caCert, StandardCharsets.UTF_8);
+        GrpcSecurityBootstrap.ensureCredentials(props);
+        assertEquals(originalCa, Files.readString(caCert, StandardCharsets.UTF_8));
+    }
+
+    @Test
+    public void testAutoProvisionCommandIssuesPerHostAgentCertWhenCaKeyPresent(@TempDir Path tempDir) throws Exception {
+        GrpcClientProperties props = new GrpcClientProperties();
+        props.setMode("jwt");
+        props.setCertsDir(tempDir.toString());
+        GrpcSecurityBootstrap.ensureCredentials(props);
+
+        String cmd = HostServiceImpl.buildGrpcSecurityProvisionCommand(props, "/opt", TEST_HOST);
+        assertNotNull(cmd);
+        assertTrue(cmd.contains("./.grpc-security/jwt-public.pem"));
+        assertTrue(cmd.contains("./.grpc-security/ca.crt"));
+        assertTrue(cmd.contains("./.grpc-security/agent.crt"));
+        assertTrue(cmd.contains("./.grpc-security/agent.key"));
+        assertTrue(cmd.contains("chmod 600 ./.grpc-security/agent.key"));
+
+        // Verify issued agent cert parses as a valid X.509 certificate signed by the generated CA
+        int start = cmd.indexOf("cat << 'EOF' > ./.grpc-security/agent.crt\n")
+                + "cat << 'EOF' > ./.grpc-security/agent.crt\n".length();
+        int end = cmd.indexOf("EOF\n", start);
+        String agentCertPem = cmd.substring(start, end);
+
+        CertificateFactory cf = CertificateFactory.getInstance("X.509");
+        X509Certificate caX509 = (X509Certificate)
+                cf.generateCertificate(new ByteArrayInputStream(Files.readAllBytes(tempDir.resolve("ca.crt"))));
+        X509Certificate agentX509 = (X509Certificate)
+                cf.generateCertificate(new ByteArrayInputStream(agentCertPem.getBytes(StandardCharsets.UTF_8)));
+
+        assertDoesNotThrow(() -> agentX509.verify(caX509.getPublicKey()));
+        assertTrue(agentX509.getSubjectAlternativeNames().stream().anyMatch(san -> TEST_HOST.equals(san.get(1))));
     }
 }

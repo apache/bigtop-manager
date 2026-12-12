@@ -22,18 +22,18 @@ import org.junit.jupiter.api.Test;
 
 import io.grpc.ServerBuilder;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 
 public class GrpcServerConfigTest {
 
     @Test
-    public void testJwtNoTlsModeSkipsTls() {
+    public void testUnsupportedModeIsRejected() {
         GrpcSecurityProperties props = new GrpcSecurityProperties();
         props.setMode("jwt-notls");
 
-        assertDoesNotThrow(() -> GrpcServerConfig.configureTls(mock(ServerBuilder.class), props));
+        assertThrows(
+                IllegalArgumentException.class, () -> GrpcServerConfig.configureTls(mock(ServerBuilder.class), props));
     }
 
     @Test

@@ -37,10 +37,10 @@ grpc:
 bigtop-manager:
   security:
     grpc:
-      # Supported modes: jwt-notls (JWT without TLS) | jwt (JWT + TLS) | mtls (Mutual TLS)
+      # Supported modes: jwt (JWT + TLS, default) | mtls (Mutual TLS)
       mode: ${GRPC_AUTH_MODE:jwt}
       # Convention directory containing jwt-public.pem, ca.crt, agent.crt, agent.key
-      certs-dir: ${GRPC_CERTS_DIR:}
+      certs-dir: ${GRPC_CERTS_DIR:conf/certs}
 
 logging:
   level:

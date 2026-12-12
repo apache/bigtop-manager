@@ -33,6 +33,13 @@ import lombok.EqualsAndHashCode;
 @ConfigurationProperties(prefix = "bigtop-manager.security.grpc")
 public class GrpcClientProperties extends BaseGrpcSecurityProperties {
 
+    /**
+     * Automatically generate missing gRPC keys and self-signed CA/client certificates in {@code certs-dir}
+     * on Server startup. Existing files are never overwritten. Set to {@code false} to require externally
+     * provisioned PKI files.
+     */
+    private boolean autoGenerateCerts = true;
+
     private Jwt jwt = new Jwt();
 
     private Tls tls = new Tls();
@@ -47,6 +54,10 @@ public class GrpcClientProperties extends BaseGrpcSecurityProperties {
 
     public String resolveTrustCertCollectionPath() {
         return resolveCertFile(tls != null ? tls.getTrustCertCollectionPath() : null, DEFAULT_CA_CERT_FILE);
+    }
+
+    public String resolveCaPrivateKeyPath() {
+        return resolveCertFile(tls != null ? tls.getCaPrivateKeyPath() : null, DEFAULT_CA_KEY_FILE);
     }
 
     public String resolveClientCertChainPath() {
@@ -81,6 +92,12 @@ public class GrpcClientProperties extends BaseGrpcSecurityProperties {
          * Optional override for CA certificate collection (defaults to {@code <certs-dir>/ca.crt}).
          */
         private String trustCertCollectionPath;
+
+        /**
+         * Optional override for CA private key used to auto-issue per-host agent certificates during SSH
+         * provisioning (defaults to {@code <certs-dir>/ca.key}). Leave absent when using an external CA.
+         */
+        private String caPrivateKeyPath;
 
         /**
          * Optional override for client certificate chain (defaults to {@code <certs-dir>/server-client.crt}).

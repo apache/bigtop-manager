@@ -156,6 +156,14 @@ provision_grpc_security() {
         cp -f "${staging_dir}/ca.crt" "${TARGET_DIR}/conf/certs/ca.crt"
         chmod 644 "${TARGET_DIR}/conf/certs/ca.crt"
     fi
+    if [ -f "${staging_dir}/agent.crt" ]; then
+        cp -f "${staging_dir}/agent.crt" "${TARGET_DIR}/conf/certs/agent.crt"
+        chmod 644 "${TARGET_DIR}/conf/certs/agent.crt"
+    fi
+    if [ -f "${staging_dir}/agent.key" ]; then
+        cp -f "${staging_dir}/agent.key" "${TARGET_DIR}/conf/certs/agent.key"
+        chmod 600 "${TARGET_DIR}/conf/certs/agent.key"
+    fi
     if [ -f "${staging_dir}/grpc-security.env" ]; then
         cp -f "${staging_dir}/grpc-security.env" "${TARGET_DIR}/conf/grpc-security.env"
         chmod 600 "${TARGET_DIR}/conf/grpc-security.env"
@@ -187,9 +195,6 @@ validate_grpc_security() {
         local agent_key="${GRPC_TLS_PRIVATE_KEY_PATH:-${certs_dir}/agent.key}"
 
         case "$auth_mode" in
-            jwt-notls)
-                require_nonempty_file "$jwt_pub" "jwt-public.pem"
-                ;;
             jwt)
                 require_nonempty_file "$jwt_pub" "jwt-public.pem"
                 require_nonempty_file "$agent_crt" "agent.crt"
@@ -201,7 +206,7 @@ validate_grpc_security() {
                 require_nonempty_file "$agent_key" "agent.key"
                 ;;
             *)
-                error "Unsupported GRPC_AUTH_MODE: ${auth_mode} (expected: jwt-notls, jwt, mtls)"
+                error "Unsupported GRPC_AUTH_MODE: ${auth_mode} (expected: jwt, mtls)"
                 exit 1
                 ;;
         esac

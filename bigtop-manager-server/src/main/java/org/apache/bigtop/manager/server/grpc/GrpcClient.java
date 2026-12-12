@@ -143,7 +143,6 @@ public class GrpcClient {
     static ManagedChannelBuilder<?> buildChannelBuilder(
             String host, String ipv4, Integer port, GrpcClientProperties properties) {
         GrpcAuthMode authMode = properties.resolveMode();
-        boolean tlsEnabled = authMode.isTlsEnabled();
         String trustCertPath = properties.resolveTrustCertCollectionPath();
         String clientCertPath = properties.resolveClientCertChainPath();
         String clientKeyPath = properties.resolveClientPrivateKeyPath();
@@ -163,29 +162,24 @@ public class GrpcClient {
             throw new ApiException(ApiExceptionEnum.HOST_UNABLE_TO_CONNECT, host);
         }
 
-        if (tlsEnabled) {
-            TlsChannelCredentials.Builder tlsBuilder = TlsChannelCredentials.newBuilder();
-            try {
-                if (StringUtils.isNotBlank(trustCertPath)) {
-                    tlsBuilder.trustManager(new File(trustCertPath));
-                }
-                if (StringUtils.isNotBlank(clientCertPath) && StringUtils.isNotBlank(clientKeyPath)) {
-                    tlsBuilder.keyManager(new File(clientCertPath), new File(clientKeyPath));
-                }
-            } catch (IOException e) {
-                log.error("Failed to load gRPC TLS credentials for host: {}", host, e);
-                throw new ApiException(ApiExceptionEnum.HOST_UNABLE_TO_CONNECT, host);
+        TlsChannelCredentials.Builder tlsBuilder = TlsChannelCredentials.newBuilder();
+        try {
+            if (StringUtils.isNotBlank(trustCertPath)) {
+                tlsBuilder.trustManager(new File(trustCertPath));
             }
-
-            ManagedChannelBuilder<?> builder = Grpc.newChannelBuilderForAddress(host, port, tlsBuilder.build());
-            if (StringUtils.isNotBlank(authorityOverride)) {
-                builder.overrideAuthority(authorityOverride);
+            if (StringUtils.isNotBlank(clientCertPath) && StringUtils.isNotBlank(clientKeyPath)) {
+                tlsBuilder.keyManager(new File(clientCertPath), new File(clientKeyPath));
             }
-            return builder;
+        } catch (IOException e) {
+            log.error("Failed to load gRPC TLS credentials for host: {}", host, e);
+            throw new ApiException(ApiExceptionEnum.HOST_UNABLE_TO_CONNECT, host);
         }
 
-        log.warn("gRPC mode is 'jwt-notls' (TLS disabled) for host {}; use 'jwt' or 'mtls' in production.", host);
-        return ManagedChannelBuilder.forAddress(ipv4, port).usePlaintext();
+        ManagedChannelBuilder<?> builder = Grpc.newChannelBuilderForAddress(host, port, tlsBuilder.build());
+        if (StringUtils.isNotBlank(authorityOverride)) {
+            builder.overrideAuthority(authorityOverride);
+        }
+        return builder;
     }
 
     static ClientInterceptor createAuthInterceptor(String host) {

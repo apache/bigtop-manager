@@ -354,11 +354,10 @@ public class HostServiceImpl implements HostService {
         }
 
         GrpcAuthMode authMode = clientProperties.resolveMode();
-        boolean tlsEnabled = authMode.isTlsEnabled();
         String targetCertsDir = agentDir + "/bigtop-manager-agent/conf/certs";
 
         StringBuilder cmd = new StringBuilder();
-        cmd.append("mkdir -p ./.grpc-security\n");
+        cmd.append("mkdir -p -m 700 ./.grpc-security\n");
 
         if (authMode.isJwt()) {
             String publicKeyPem = PemKeyLoader.resolvePublicKeyPem(
@@ -375,22 +374,38 @@ public class HostServiceImpl implements HostService {
                     .append("EOF\n");
         }
 
-        if (tlsEnabled) {
-            String caCertPath = clientProperties.resolveTrustCertCollectionPath();
-            if (caCertPath != null && !caCertPath.isBlank()) {
-                try {
-                    String caCertContent = java.nio.file.Files.readString(
-                            java.nio.file.Path.of(caCertPath), java.nio.charset.StandardCharsets.UTF_8);
-                    if (caCertContent.contains("-----BEGIN CERTIFICATE-----")
-                            && !caCertContent.contains("PRIVATE KEY")) {
-                        cmd.append("cat << 'EOF' > ./.grpc-security/ca.crt\n")
-                                .append(caCertContent.endsWith("\n") ? caCertContent : caCertContent + "\n")
-                                .append("EOF\n");
-                    }
-                } catch (Exception e) {
-                    log.warn("Failed to read CA certificate {} for agent provisioning", caCertPath, e);
+        String caCertPath = clientProperties.resolveTrustCertCollectionPath();
+        if (caCertPath != null && !caCertPath.isBlank()) {
+            try {
+                String caCertContent = java.nio.file.Files.readString(
+                        java.nio.file.Path.of(caCertPath), java.nio.charset.StandardCharsets.UTF_8);
+                if (caCertContent.contains("-----BEGIN CERTIFICATE-----") && !caCertContent.contains("PRIVATE KEY")) {
+                    cmd.append("cat << 'EOF' > ./.grpc-security/ca.crt\n")
+                            .append(caCertContent.endsWith("\n") ? caCertContent : caCertContent + "\n")
+                            .append("EOF\n");
                 }
+            } catch (Exception e) {
+                log.warn("Failed to read CA certificate {} for agent provisioning", caCertPath, e);
             }
+        }
+
+        String caKeyPath = clientProperties.resolveCaPrivateKeyPath();
+        if (caCertPath != null
+                && !caCertPath.isBlank()
+                && caKeyPath != null
+                && !caKeyPath.isBlank()
+                && hostname != null
+                && !hostname.isBlank()) {
+            org.apache.bigtop.manager.grpc.auth.GrpcPkiUtils.PemCertKeyPair agentCert =
+                    org.apache.bigtop.manager.grpc.auth.GrpcPkiUtils.issueAgentCertificate(
+                            caCertPath, caKeyPath, hostname.trim());
+            cmd.append("cat << 'EOF' > ./.grpc-security/agent.crt\n")
+                    .append(agentCert.certPem())
+                    .append("EOF\n");
+            cmd.append("cat << 'EOF' > ./.grpc-security/agent.key\n")
+                    .append(agentCert.privateKeyPem())
+                    .append("EOF\n");
+            cmd.append("chmod 600 ./.grpc-security/agent.key\n");
         }
 
         cmd.append("cat << 'EOF' > ./.grpc-security/grpc-security.env\n");

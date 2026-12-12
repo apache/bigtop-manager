@@ -27,6 +27,9 @@ See [Documents](./docs).
 ## Code of Conduct
 Participate in this project in accordance with the Contributor Covenant [Code of Conduct](https://www.apache.org/foundation/policies/conduct).
 
+## Security
+For security model details and instructions on reporting security vulnerabilities, please refer to [SECURITY.md](SECURITY.md).
+
 ## Contributors
 We appreciate all developers for their contributions. See the [List Of Contributors](https://github.com/apache/bigtop-manager/graphs/contributors).
 

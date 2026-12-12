@@ -44,6 +44,8 @@ When adding a host, the following information needs to be filled in:
 #### Install Dependencies
 After entering the host information and before proceeding to the next step, users need to install dependencies, i.e., install the agent application on the corresponding host.
 
+> **gRPC Security Note**: During SSH installation, Bigtop Manager Server automatically provisions `jwt-public.pem`, `ca.crt`, per-host `agent.crt`/`agent.key` (when `ca.key` is managed by Server), and `conf/grpc-security.env` to each Agent node. Only when using an external CA without `ca.key` on the Server do you need to pre-place `agent.crt` and `agent.key` under `<Agent Path>/bigtop-manager-agent/conf/certs/`.
+
 ![Dependency](https://github.com/user-attachments/assets/0dedfbb3-dfbb-4d06-8a9c-d0e0366a1f50)
 
 Users can only proceed to the next step if all hosts are installed successfully. Otherwise, they need to fix the errors or remove the hosts where installation failed.

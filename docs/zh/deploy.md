@@ -28,6 +28,28 @@ server:
   port: 8080  # 修改为实际需要的端口，默认为8080
 ```
 
+### 安全配置
+仅需在 Server 端的 `conf/application.yml` 中配置 HTTP JWT 密钥并选择 gRPC 安全模式（无需导出环境变量，也无需手工操作 Agent）：
+
+```yaml
+bigtop-manager:
+  security:
+    http:
+      jwt:
+        secret: "CHANGE_ME_TO_A_STRONG_RANDOM_SECRET" # 或通过环境变量 BIGTOP_MANAGER_JWT_SECRET 传入
+    grpc:
+      # 支持模式：jwt（默认，单向 TLS + 非对称 JWT）| mtls（双向 TLS）
+      mode: jwt
+      certs-dir: conf/certs
+      # 首次启动按需自动生成缺失的密钥与自签名 CA/客户端证书（绝不覆盖已有文件）
+      auto-generate-certs: true
+```
+
+* **开箱即用**：Server 首次启动时会自动在 `conf/certs` 中生成缺失的 Ed25519 JWT 密钥对和自签名 CA/客户端证书；在 Web UI 添加主机时，Server 会自动为目标节点签发专属 `agent.crt`/`agent.key`，并通过 SSH 将所有必需安全文件同步到 Agent。
+* **外部企业 CA（可选）**：如使用企业自有 PKI，提前将证书放入 `conf/certs`（Server 端不放 `ca.key`），并可将 `auto-generate-certs` 设为 `false`，Server 不会覆盖已有文件。
+
+完整配置说明请参考 [架构文档](./architecture.md) 与 [SECURITY.md](../../SECURITY.md)。
+
 ## 创建MySQL用户及授权
 ```sql
 -- 创建数据库（若需降低密码策略可先执行第二行）

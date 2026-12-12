@@ -47,7 +47,6 @@ Apache Bigtop Manager consists of a central **Server** (`bigtop-manager-server`)
 - Supported modes (`bigtop-manager.security.grpc.mode`):
   - `jwt` (**default**): One-way TLS (Server verifies Agent certificate) + per-call short-lived asymmetric JWT (`Ed25519`/`EdDSA` or `RSA`/`RS256`, default 60s TTL, `iss`/`aud`/`exp`/`iat` and `jti` anti-replay). Agents hold only the public key (`jwt-public.pem`), preventing a compromised Agent from forging requests to other Agents.
   - `mtls`: Mutual TLS with `ClientAuth.REQUIRE` enforced automatically on the Agent Netty server, plus optional client certificate CN allowlisting (`allowed-client-cns`).
-  - `jwt-notls`: Asymmetric JWT over plaintext, intended **only** for development/testing or isolated private networks where TLS certificates are not yet provisioned.
 - **Network binding**: `grpc.server.address` defaults to `127.0.0.1` to prevent accidental exposure on all interfaces (`0.0.0.0`). In multi-node deployments, bind `GRPC_ADDRESS` to the host's private management network interface (automatically configured during Server SSH agent provisioning).
 
 ### 3. Agent Execution Privileges & Defense in Depth
@@ -61,6 +60,6 @@ Apache Bigtop Manager consists of a central **Server** (`bigtop-manager-server`)
 
 The following are operational security requirements and are **not** considered vulnerabilities in Bigtop Manager when violated by the deployment:
 
-- Exposing Server HTTP or Agent gRPC ports to the public internet without network ACLs/firewalls or disabling TLS (`jwt-notls`) on untrusted networks.
+- Exposing Server HTTP or Agent gRPC ports to the public internet without network ACLs/firewalls.
 - Compromised host OS / root access on the Server host, or leaked private keys (`jwt-private.pem`, `*.key`) due to weak file permissions (private keys should be `chmod 600`).
 - Malicious actions performed by an already-authenticated Bigtop Manager administrator.

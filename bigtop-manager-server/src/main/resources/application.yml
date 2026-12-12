@@ -83,7 +83,9 @@ bigtop-manager:
         allow-default-secret: false
     # Internal Server -> Agent gRPC control-plane security
     grpc:
-      # Supported modes: jwt-notls (JWT without TLS) | jwt (JWT + TLS) | mtls (Mutual TLS)
+      # Supported modes: jwt (JWT + TLS, default) | mtls (Mutual TLS)
       mode: ${GRPC_AUTH_MODE:jwt}
-      # Convention directory containing jwt-private.pem, jwt-public.pem, ca.crt, server-client.crt, server-client.key
-      certs-dir: ${GRPC_CERTS_DIR:}
+      # Convention directory containing jwt-private.pem, jwt-public.pem, ca.crt, ca.key, server-client.{crt,key}
+      certs-dir: ${GRPC_CERTS_DIR:conf/certs}
+      # Auto-generate missing keys/certs in certs-dir on startup (never overwrites existing files)
+      auto-generate-certs: ${GRPC_AUTO_GENERATE_CERTS:true}

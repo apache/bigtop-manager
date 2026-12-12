@@ -33,6 +33,7 @@ public class BaseGrpcSecurityProperties {
     public static final String DEFAULT_JWT_PRIVATE_KEY_FILE = "jwt-private.pem";
     public static final String DEFAULT_JWT_PUBLIC_KEY_FILE = "jwt-public.pem";
     public static final String DEFAULT_CA_CERT_FILE = "ca.crt";
+    public static final String DEFAULT_CA_KEY_FILE = "ca.key";
     public static final String DEFAULT_SERVER_CLIENT_CERT_FILE = "server-client.crt";
     public static final String DEFAULT_SERVER_CLIENT_KEY_FILE = "server-client.key";
     public static final String DEFAULT_AGENT_CERT_FILE = "agent.crt";
@@ -41,25 +42,20 @@ public class BaseGrpcSecurityProperties {
     /**
      * gRPC security mode:
      * <ul>
-     *     <li>{@code jwt-notls}: asymmetric short-lived JWT without TLS (dev/isolated networks)</li>
-     *     <li>{@code jwt}: asymmetric short-lived JWT with one-way TLS (recommended production default)</li>
+     *     <li>{@code jwt}: asymmetric short-lived JWT with one-way TLS (default)</li>
      *     <li>{@code mtls}: mutual TLS with client certificate authentication</li>
      * </ul>
      */
     private String mode = GrpcAuthMode.JWT.getConfigValue();
 
     /**
-     * Convention directory containing keys and certificates (e.g. /etc/bigtop-manager/certs).
+     * Convention directory containing keys and certificates (defaults to {@code conf/certs}).
      * Explicit file paths under {@code jwt.*} or {@code tls.*} take precedence when set.
      */
-    private String certsDir;
+    private String certsDir = "conf/certs";
 
     public GrpcAuthMode resolveMode() {
         return GrpcAuthMode.fromString(mode);
-    }
-
-    public boolean isTlsEnabled() {
-        return resolveMode().isTlsEnabled();
     }
 
     /**

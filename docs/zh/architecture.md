@@ -69,26 +69,22 @@ graph LR
 
 ## gRPC 安全架构
 
-Server 与 Agent 之间的 gRPC 控制面采用 **Fail-Closed（未配齐即拒绝）** 的最外层 `AuthInterceptor`（在 `TaskInterceptor` 及所有业务服务之前执行），并结合可选或强制的 TLS 传输层加密。系统不使用静态共享 Token。
+Server 与 Agent 之间的 gRPC 控制面强制开启 TLS 传输层加密，并由 **Fail-Closed（未配齐即拒绝）** 的最外层 `AuthInterceptor`（在 `TaskInterceptor` 及所有业务服务之前执行）进行鉴权。系统不使用静态共享 Token，也不支持明文 gRPC。
 
 ### 支持的认证模式
 
-在 Server 和 Agent 上仅需配置 `bigtop-manager.security.grpc.mode` 与 `certs-dir`：
+仅需在 Server 端配置 `bigtop-manager.security.grpc.mode`（默认 `jwt`），Agent 会在主机安装阶段自动完成同步：
 
 | 模式 | 传输层（TLS） | 认证机制 | 适用场景 |
 |------|--------------|----------|----------|
-| `jwt-notls` | 明文（不开启 TLS） | Server 使用私钥为每次 RPC 实时签发短期非对称 JWT（支持 `Ed25519`/`EdDSA` 或 `RSA`/`RS256`，默认 60 秒有效，携带唯一 `jti`）；Agent 仅持有公钥，校验签名、`iss`/`aud`/`exp`/`iat` 及 `jti` 防重放。 | 开发/测试或暂未部署 TLS 证书的隔离内网环境。 |
-| `jwt`（默认） | **自动开启单向 TLS** | 在单向 TLS 加密通道上执行上述短期非对称 JWT 验签（Server 通过 `ca.crt` 校验 Agent 证书）。 | 生产默认推荐：全链路加密且单台 Agent 被攻破时无私钥泄露风险（防横向渗透），无需维护 Server 客户端证书。 |
+| `jwt`（默认） | **自动开启单向 TLS** | Server 在单向 TLS 加密通道上为每次 RPC 实时签发短期非对称 JWT（支持 `Ed25519`/`EdDSA` 或 `RSA`/`RS256`，默认 60 秒有效，携带唯一 `jti`），并通过 `ca.crt` 校验 Agent 证书；Agent 仅持有公钥，校验签名、`iss`/`aud`/`exp`/`iat` 及 `jti` 防重放。 | 生产默认推荐：全链路加密且单台 Agent 被攻破时无私钥泄露风险（防横向渗透），无需维护 Server 客户端证书。 |
 | `mtls` | **自动开启双向 mTLS**（`ClientAuth.REQUIRE`） | TLS 握手阶段完成双向 X.509 证书互验；Agent 的 `AuthInterceptor` 二次强制校验 `SSLSession` 对端证书及可选的 `allowed-client-cns` 白名单。 | 金融/政企等要求传输层双向证书认证的强合规环境。 |
 
 ```mermaid
 sequenceDiagram
     participant S as Bigtop Manager Server
     participant A as Bigtop Manager Agent (AuthInterceptor)
-    alt mode = jwt-notls
-        S->>A: gRPC 明文请求 + Authorization: Bearer <短期非对称 JWT>
-        A->>A: 公钥验签、校验 exp/iat、iss/aud 与 jti 防重放
-    else mode = jwt（默认）
+    alt mode = jwt（默认）
         S->>A: 单向 TLS 握手（Server 通过 CA 校验 Agent 证书）
         S->>A: gRPC 请求 + Authorization: Bearer <短期非对称 JWT>
         A->>A: 公钥验签、校验 exp/iat、iss/aud 与 jti 防重放
