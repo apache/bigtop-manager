@@ -158,10 +158,30 @@ public class GrpcClientAuthTest {
         assertTrue(cmd.contains("-----BEGIN PUBLIC KEY-----"));
         assertTrue(cmd.contains("-----BEGIN CERTIFICATE-----"));
         assertTrue(!cmd.contains("-----BEGIN PRIVATE KEY-----"));
-        assertTrue(cmd.contains("GRPC_ADDRESS='" + TEST_HOST + "'"));
+        assertTrue(cmd.contains("GRPC_ADDRESS='0.0.0.0'"));
         assertTrue(cmd.contains("GRPC_AUTH_MODE='jwt'"));
         assertTrue(cmd.contains("GRPC_CERTS_DIR='/opt/bigtop-manager-agent/conf/certs'"));
         assertTrue(cmd.contains("BIGTOP_MANAGER_SECURITY_GRPC_JWT_AUDIENCE='" + TEST_HOST + "'"));
+    }
+
+    @Test
+    public void testResolveBindAddressFromEtcHosts(@TempDir Path tempDir) throws Exception {
+        Path hostsFile = tempDir.resolve("hosts");
+        Files.writeString(
+                hostsFile,
+                "# comment\n"
+                        + "127.0.0.1 localhost\n"
+                        + "127.0.1.1 bm-1\n"
+                        + "172.18.0.3 bm-1 bm-1.internal # docker\n"
+                        + "172.18.0.4 bm-2\n",
+                StandardCharsets.UTF_8);
+
+        assertEquals("172.18.0.3", HostServiceImpl.resolveBindAddressFromHostsFile("bm-1", hostsFile));
+        assertEquals("172.18.0.3", HostServiceImpl.resolveBindAddressFromHostsFile("bm-1.internal", hostsFile));
+        assertEquals("172.18.0.4", HostServiceImpl.resolveBindAddressFromHostsFile("bm-2", hostsFile));
+        assertEquals("127.0.0.1", HostServiceImpl.resolveBindAddressFromHostsFile("localhost", hostsFile));
+        assertEquals("10.0.0.5", HostServiceImpl.resolveBindAddressFromHostsFile("10.0.0.5", hostsFile));
+        assertEquals("0.0.0.0", HostServiceImpl.resolveBindAddressFromHostsFile("unknown-host", hostsFile));
     }
 
     @Test

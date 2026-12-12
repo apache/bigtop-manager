@@ -409,10 +409,9 @@ public class HostServiceImpl implements HostService {
         }
 
         cmd.append("cat << 'EOF' > ./.grpc-security/grpc-security.env\n");
-        if (hostname != null && !hostname.isBlank()) {
-            cmd.append("export GRPC_ADDRESS=")
-                    .append(shellQuote(hostname.trim()))
-                    .append("\n");
+        String bindAddress = resolveBindAddressFromHostsFile(hostname, java.nio.file.Path.of("/etc/hosts"));
+        if (bindAddress != null) {
+            cmd.append("export GRPC_ADDRESS=").append(shellQuote(bindAddress)).append("\n");
         }
         cmd.append("export GRPC_AUTH_MODE=")
                 .append(shellQuote(authMode.getConfigValue()))
@@ -434,6 +433,52 @@ public class HostServiceImpl implements HostService {
         cmd.append("EOF\n");
         cmd.append("chmod 600 ./.grpc-security/grpc-security.env");
         return cmd.toString();
+    }
+
+    public static String resolveBindAddressFromHostsFile(String hostname, java.nio.file.Path hostsFile) {
+        if (hostname == null || hostname.isBlank()) {
+            return null;
+        }
+        String trimmed = hostname.trim();
+        if ("localhost".equalsIgnoreCase(trimmed)) {
+            return "127.0.0.1";
+        }
+        if (isIpLiteral(trimmed)) {
+            return trimmed;
+        }
+        if (hostsFile != null && java.nio.file.Files.isReadable(hostsFile)) {
+            try {
+                for (String rawLine :
+                        java.nio.file.Files.readAllLines(hostsFile, java.nio.charset.StandardCharsets.UTF_8)) {
+                    int commentIdx = rawLine.indexOf('#');
+                    String line = (commentIdx >= 0 ? rawLine.substring(0, commentIdx) : rawLine).trim();
+                    if (line.isEmpty()) {
+                        continue;
+                    }
+                    String[] tokens = line.split("\\s+");
+                    if (tokens.length < 2) {
+                        continue;
+                    }
+                    String ip = tokens[0];
+                    if (!isIpLiteral(ip) || ip.startsWith("127.") || "::1".equals(ip)) {
+                        continue;
+                    }
+                    for (int i = 1; i < tokens.length; i++) {
+                        if (trimmed.equalsIgnoreCase(tokens[i])) {
+                            return ip;
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                log.warn("Failed to read hosts file {} while resolving '{}'", hostsFile, trimmed, e);
+            }
+        }
+        log.warn("No non-loopback entry for '{}' in {}; falling back to 0.0.0.0 for GRPC_ADDRESS", trimmed, hostsFile);
+        return "0.0.0.0";
+    }
+
+    private static boolean isIpLiteral(String value) {
+        return value.matches("^(\\d{1,3}\\.){3}\\d{1,3}$") || value.contains(":");
     }
 
     private static String shellQuote(String value) {

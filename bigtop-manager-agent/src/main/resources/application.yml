@@ -30,7 +30,7 @@ server:
 
 grpc:
   server:
-    # Defaults to loopback for safety; set GRPC_ADDRESS to the management network IP/hostname in multi-node clusters.
+    # Defaults to loopback for safety; set GRPC_ADDRESS to an IP literal (e.g. management NIC IP) in multi-node clusters.
     address: ${GRPC_ADDRESS:127.0.0.1}
     port: ${GRPC_PORT:8835}
 
