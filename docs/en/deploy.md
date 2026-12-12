@@ -28,6 +28,28 @@ server:
   port: 8080  # Modify to desired port, default is 8080
 ```
 
+### Security Configuration
+Configure the HTTP JWT secret (for Web UI / REST API / MCP) and optionally select the gRPC security mode in `conf/application.yml` on the Server node only (no manual Agent setup required):
+
+```yaml
+bigtop-manager:
+  security:
+    http:
+      jwt:
+        secret: "CHANGE_ME_TO_A_STRONG_RANDOM_SECRET" # or set env var BIGTOP_MANAGER_JWT_SECRET
+    grpc:
+      # Supported modes: jwt (default, one-way TLS + asymmetric JWT) | mtls (mutual TLS)
+      mode: jwt
+      certs-dir: conf/certs
+      # Automatically generate missing keys/CA/client certs on startup (existing files are never overwritten)
+      auto-generate-certs: true
+```
+
+* **Zero-touch default**: On first startup, Server automatically generates any missing Ed25519 JWT keys and self-signed CA/client certificates in `conf/certs`. When adding hosts via the Web UI, Server automatically issues per-host `agent.crt`/`agent.key` and syncs all required credentials (`jwt-public.pem`, `ca.crt`, `agent.crt`, `agent.key`, `conf/grpc-security.env`) to each Agent over SSH.
+* **External PKI (optional)**: Pre-place your own certificates in `conf/certs` (without `ca.key` on the Server) and optionally set `auto-generate-certs: false`. Existing files are never overwritten.
+
+See [Architecture](./architecture.md) and [SECURITY.md](../../SECURITY.md) for full details.
+
 ## Create MySQL User
 ```sql
 -- Create database (execute the second line first if password policy needs adjustment)

@@ -18,20 +18,35 @@
  */
 package org.apache.bigtop.manager.server.grpc;
 
+import org.apache.bigtop.manager.grpc.auth.GrpcAuthConstants;
+import org.apache.bigtop.manager.grpc.auth.GrpcAuthMode;
+import org.apache.bigtop.manager.grpc.auth.GrpcJwtTokenProvider;
 import org.apache.bigtop.manager.server.enums.ApiExceptionEnum;
 import org.apache.bigtop.manager.server.exception.ApiException;
+import org.apache.bigtop.manager.server.holder.SpringContextHolder;
+
+import org.apache.commons.lang3.StringUtils;
 
 import io.grpc.CallOptions;
 import io.grpc.Channel;
+import io.grpc.ClientCall;
+import io.grpc.ClientInterceptor;
 import io.grpc.ConnectivityState;
+import io.grpc.ForwardingClientCall;
+import io.grpc.Grpc;
 import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
+import io.grpc.Metadata;
+import io.grpc.MethodDescriptor;
+import io.grpc.TlsChannelCredentials;
 import io.grpc.stub.AbstractAsyncStub;
 import io.grpc.stub.AbstractBlockingStub;
 import io.grpc.stub.AbstractFutureStub;
 import io.grpc.stub.AbstractStub;
 import lombok.extern.slf4j.Slf4j;
 
+import java.io.File;
+import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.net.InetAddress;
 import java.util.Map;
@@ -95,8 +110,8 @@ public class GrpcClient {
             throw new ApiException(ApiExceptionEnum.HOST_UNABLE_TO_RESOLVE, host);
         }
 
-        ManagedChannel channel = ManagedChannelBuilder.forAddress(ipv4, port)
-                .usePlaintext()
+        ManagedChannelBuilder<?> builder = buildChannelBuilder(host, ipv4, port);
+        ManagedChannel channel = builder.intercept(createAuthInterceptor(host))
                 .keepAliveTime(60, TimeUnit.SECONDS)
                 .keepAliveWithoutCalls(true)
                 .build();
@@ -119,6 +134,102 @@ public class GrpcClient {
             CHANNELS.put(host, channel);
             return channel;
         }
+    }
+
+    static ManagedChannelBuilder<?> buildChannelBuilder(String host, String ipv4, Integer port) {
+        return buildChannelBuilder(host, ipv4, port, getClientProperties());
+    }
+
+    static ManagedChannelBuilder<?> buildChannelBuilder(
+            String host, String ipv4, Integer port, GrpcClientProperties properties) {
+        GrpcAuthMode authMode = properties.resolveMode();
+        String trustCertPath = properties.resolveTrustCertCollectionPath();
+        String clientCertPath = properties.resolveClientCertChainPath();
+        String clientKeyPath = properties.resolveClientPrivateKeyPath();
+        String authorityOverride =
+                properties.getTls() != null ? properties.getTls().getAuthorityOverride() : null;
+
+        if (authMode.isJwt() && StringUtils.isBlank(properties.resolveJwtPrivateKeyPath())) {
+            log.error(
+                    "gRPC '{}' mode requires jwt-private.pem (under certs-dir or explicit jwt.private-key-path)",
+                    authMode.getConfigValue());
+            throw new ApiException(ApiExceptionEnum.HOST_UNABLE_TO_CONNECT, host);
+        }
+
+        if (authMode.isMtls() && (StringUtils.isBlank(clientCertPath) || StringUtils.isBlank(clientKeyPath))) {
+            log.error("gRPC 'mtls' mode requires server-client.crt and server-client.key "
+                    + "(under certs-dir or explicit tls.* paths)");
+            throw new ApiException(ApiExceptionEnum.HOST_UNABLE_TO_CONNECT, host);
+        }
+
+        TlsChannelCredentials.Builder tlsBuilder = TlsChannelCredentials.newBuilder();
+        try {
+            if (StringUtils.isNotBlank(trustCertPath)) {
+                tlsBuilder.trustManager(new File(trustCertPath));
+            }
+            if (StringUtils.isNotBlank(clientCertPath) && StringUtils.isNotBlank(clientKeyPath)) {
+                tlsBuilder.keyManager(new File(clientCertPath), new File(clientKeyPath));
+            }
+        } catch (IOException e) {
+            log.error("Failed to load gRPC TLS credentials for host: {}", host, e);
+            throw new ApiException(ApiExceptionEnum.HOST_UNABLE_TO_CONNECT, host);
+        }
+
+        ManagedChannelBuilder<?> builder = Grpc.newChannelBuilderForAddress(host, port, tlsBuilder.build());
+        if (StringUtils.isNotBlank(authorityOverride)) {
+            builder.overrideAuthority(authorityOverride);
+        }
+        return builder;
+    }
+
+    static ClientInterceptor createAuthInterceptor(String host) {
+        return createAuthInterceptor(host, getClientProperties());
+    }
+
+    static ClientInterceptor createAuthInterceptor(String host, GrpcClientProperties properties) {
+        GrpcAuthMode authMode = properties.resolveMode();
+
+        if (authMode.isMtls()) {
+            return new ClientInterceptor() {
+                @Override
+                public <ReqT, RespT> ClientCall<ReqT, RespT> interceptCall(
+                        MethodDescriptor<ReqT, RespT> method, CallOptions callOptions, Channel next) {
+                    return next.newCall(method, callOptions);
+                }
+            };
+        }
+
+        GrpcClientProperties.Jwt jwt = properties.getJwt();
+        GrpcJwtTokenProvider tokenProvider = new GrpcJwtTokenProvider(
+                properties.resolveJwtPrivateKeyPath(),
+                jwt != null ? jwt.getIssuer() : GrpcAuthConstants.DEFAULT_ISSUER,
+                jwt != null ? jwt.getTtlSeconds() : GrpcAuthConstants.DEFAULT_TTL_SECONDS);
+
+        return new ClientInterceptor() {
+            @Override
+            public <ReqT, RespT> ClientCall<ReqT, RespT> interceptCall(
+                    MethodDescriptor<ReqT, RespT> method, CallOptions callOptions, Channel next) {
+                return new ForwardingClientCall.SimpleForwardingClientCall<>(next.newCall(method, callOptions)) {
+                    @Override
+                    public void start(Listener<RespT> responseListener, Metadata headers) {
+                        String token = tokenProvider.generateToken(host);
+                        headers.put(GrpcAuthConstants.AUTHORIZATION_HEADER, GrpcAuthConstants.BEARER_PREFIX + token);
+                        super.start(responseListener, headers);
+                    }
+                };
+            }
+        };
+    }
+
+    private static GrpcClientProperties getClientProperties() {
+        if (SpringContextHolder.getApplicationContext() != null) {
+            try {
+                return SpringContextHolder.getBean(GrpcClientProperties.class);
+            } catch (Exception e) {
+                log.debug("GrpcClientProperties bean not available, using defaults", e);
+            }
+        }
+        return new GrpcClientProperties();
     }
 
     private static ManagedChannel getChannel(String host, Integer grpcPort) {

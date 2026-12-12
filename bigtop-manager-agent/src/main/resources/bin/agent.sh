@@ -25,6 +25,9 @@ BIGTOP_MANAGER_HOME=${BIGTOP_MANAGER_HOME:-$(cd $BIN_DIR/..; pwd)}
 PID_FILE="${BIGTOP_MANAGER_HOME}/bigtop-manager-agent.pid"
 
 source "${BIGTOP_MANAGER_HOME}/bin/env.sh"
+if [ -f "${BIGTOP_MANAGER_HOME}/conf/grpc-security.env" ]; then
+    source "${BIGTOP_MANAGER_HOME}/conf/grpc-security.env"
+fi
 
 usage() {
     echo "usage: $PROG {start|stop|restart} [--debug]"

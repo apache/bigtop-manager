@@ -66,3 +66,54 @@ graph LR
 | RUNNING           | Task 已下发 Agent | 监听超时阈值 |
 | SUCCESSFUL/FAILED | Agent 返回执行结果   | 更新组件状态 |
 | CANCELED          | 前置任务失败         | 取消后续任务 |
+
+## gRPC 安全架构
+
+Server 与 Agent 之间的 gRPC 控制面强制开启 TLS 传输层加密，并由 **Fail-Closed（未配齐即拒绝）** 的最外层 `AuthInterceptor`（在 `TaskInterceptor` 及所有业务服务之前执行）进行鉴权。系统不使用静态共享 Token，也不支持明文 gRPC。
+
+### 支持的认证模式
+
+仅需在 Server 端配置 `bigtop-manager.security.grpc.mode`（默认 `jwt`），Agent 会在主机安装阶段自动完成同步：
+
+| 模式 | 传输层（TLS） | 认证机制 | 适用场景 |
+|------|--------------|----------|----------|
+| `jwt`（默认） | **自动开启单向 TLS** | Server 在单向 TLS 加密通道上为每次 RPC 实时签发短期非对称 JWT（支持 `Ed25519`/`EdDSA` 或 `RSA`/`RS256`，默认 60 秒有效，携带唯一 `jti`），并通过 `ca.crt` 校验 Agent 证书；Agent 仅持有公钥，校验签名、`iss`/`aud`/`exp`/`iat` 及 `jti` 防重放。 | 生产默认推荐：全链路加密且单台 Agent 被攻破时无私钥泄露风险（防横向渗透），无需维护 Server 客户端证书。 |
+| `mtls` | **自动开启双向 mTLS**（`ClientAuth.REQUIRE`） | TLS 握手阶段完成双向 X.509 证书互验；Agent 的 `AuthInterceptor` 二次强制校验 `SSLSession` 对端证书及可选的 `allowed-client-cns` 白名单。 | 金融/政企等要求传输层双向证书认证的强合规环境。 |
+
+```mermaid
+sequenceDiagram
+    participant S as Bigtop Manager Server
+    participant A as Bigtop Manager Agent (AuthInterceptor)
+    alt mode = jwt（默认）
+        S->>A: 单向 TLS 握手（Server 通过 CA 校验 Agent 证书）
+        S->>A: gRPC 请求 + Authorization: Bearer <短期非对称 JWT>
+        A->>A: 公钥验签、校验 exp/iat、iss/aud 与 jti 防重放
+    else mode = mtls
+        S->>A: 双向 mTLS 握手（双方通过 CA 互验 X.509 证书）
+        S->>A: 通过 mTLS 加密通道发送 gRPC 请求
+        A->>A: 二次确认已验证的客户端 X.509 证书及可选 CN 白名单
+    end
+    A->>A: 放行至 TaskInterceptor 与业务 gRPC 服务
+```
+
+### 密钥与证书生成示例
+
+为 `jwt` 模式生成 Ed25519 非对称密钥对（密钥文件支持按修改时间热重载）：
+
+```bash
+openssl genpkey -algorithm ED25519 -out jwt-private.pem
+openssl pkey -in jwt-private.pem -pubout -out jwt-public.pem
+chmod 600 jwt-private.pem
+```
+
+通过 `bigtop-manager.security.grpc.certs-dir`（`GRPC_CERTS_DIR`）按约定文件名自动发现证书与密钥（也保留各 `jwt.*` / `tls.*` 单项路径覆盖）：
+
+- **Server 端（`GRPC_CERTS_DIR`）**：放置 `jwt-private.pem`（仅 Server 持有）、`jwt-public.pem`，以及可选的 `ca.crt`、`server-client.crt`、`server-client.key`（PKCS#8 格式，`chmod 600`）；
+- **Agent 自动下发**：通过 Server 添加主机并 SSH 安装 Agent（`setup-agent.sh`）时，Server 会自动将 `jwt-public.pem`（开启 TLS 时含 `ca.crt`）推送到 `<agent>/conf/certs/`，并生成 `<agent>/conf/grpc-security.env`（`bin/agent.sh` 启动/重启时自动加载），无需手工逐台配置 Agent；
+- **Agent TLS/mTLS（`GRPC_CERTS_DIR`）**：放置 `agent.crt`、`agent.key`（PKCS#8 格式，`chmod 600`）和 `ca.crt`；`mtls` 模式下 Agent 会自动强制开启 `ClientAuth.REQUIRE`。
+
+### 纵深防御措施
+
+- **Agent 监听地址收敛**：`grpc.server.address` 默认绑定 `127.0.0.1` 避免意外暴露全网卡；通过 Server SSH 部署多节点 Agent 时，会自动在 `conf/grpc-security.env` 中将 `GRPC_ADDRESS` 设置为该节点的管理地址。
+- **自定义命令白名单**：`StackExecutor` 反射调用仅允许标准生命周期方法（`add`/`configure`/`start`/`stop`/`status`/`prepare`/`init`/`clean`/`check`）以及显式标注 `@CustomCommand` 的方法。
+- **系统账号检测加固**：`LinuxAccountUtils` 强制校验 POSIX 账号名合法性，并直接调用 `id -u` / `getent group`，不再通过 `sh -c` 拼接执行。

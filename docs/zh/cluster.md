@@ -42,6 +42,8 @@
 #### 安装依赖
 主机信息输入完成后，在进入下一步之前，用户需要安装依赖，即在对应的主机上安装 Agent 应用
 
+> **gRPC 安全说明**：通过 SSH 安装依赖时，Server 会自动向目标主机同步 `jwt-public.pem`、`ca.crt`、按节点签发的 `agent.crt`/`agent.key`（使用内置 CA 时）以及 `conf/grpc-security.env`，默认无需手工操作 Agent。仅在使用外部企业 CA（Server 端无 `ca.key`）时，才需预先在各节点的 `<Agent Path>/bigtop-manager-agent/conf/certs/` 下放置 `agent.crt` 和 `agent.key`。
+
 ![Dependency](https://github.com/user-attachments/assets/0dedfbb3-dfbb-4d06-8a9c-d0e0366a1f50)
 
 且只有所有主机均安装成功时用户才可进入下一步，否则需要修复错误或者移除安装失败的主机

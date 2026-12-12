@@ -65,4 +65,55 @@ graph LR
 | PENDING           | Task created but not scheduled         | Wait for invocation           |
 | RUNNING           | Task has been issued to the Agent      | Monitor the timeout threshold |
 | SUCCESSFUL/FAILED | The Agent returns the execution result | Update component status       |
-| CANCELED          | The preceding task fails               | Cancel subsequent tasks       | 
+| CANCELED          | The preceding task fails               | Cancel subsequent tasks       |
+
+## gRPC Security Architecture
+
+The Server-to-Agent gRPC control plane is protected by mandatory TLS transport encryption together with a **fail-closed** outermost `AuthInterceptor` (executed before `TaskInterceptor` and all gRPC service handlers). Static shared tokens and plaintext gRPC are not used.
+
+### Supported Authentication Modes
+
+Configure `bigtop-manager.security.grpc.mode` (default `jwt`) on the Server; Agents are automatically provisioned during host installation:
+
+| Mode | Transport Layer | Authentication Mechanism | Recommended Use Case |
+|------|-----------------|--------------------------|----------------------|
+| `jwt` (default) | One-way TLS **enabled automatically** | Server signs a short-lived asymmetric JWT (`Ed25519`/`EdDSA` or `RSA`/`RS256`, default 60s TTL, unique `jti`) per RPC over a one-way TLS channel (Server verifies Agent certificate via `ca.crt`); Agent verifies signature, `iss`/`aud`/`exp`/`iat`, and `jti` anti-replay using only the public key. | Production default: encrypts traffic, prevents lateral movement if an Agent host is compromised (Agents hold no signing secret), and avoids managing Server client certs. |
+| `mtls` | Mutual TLS **enabled automatically** (`ClientAuth.REQUIRE`) | TLS handshake enforces mutual X.509 certificate validation; Agent `AuthInterceptor` additionally verifies `SSLSession` peer certificates and optional `allowed-client-cns` allowlist. | Strict compliance environments requiring transport-layer mutual certificate authentication. |
+
+```mermaid
+sequenceDiagram
+    participant S as Bigtop Manager Server
+    participant A as Bigtop Manager Agent (AuthInterceptor)
+    alt mode = jwt (default)
+        S->>A: One-way TLS handshake (Server verifies Agent cert via CA)
+        S->>A: gRPC call + Authorization: Bearer <short-lived asymmetric JWT>
+        A->>A: Verify signature (public key), exp/iat, iss/aud, jti anti-replay
+    else mode = mtls
+        S->>A: Mutual TLS handshake (both sides verify X.509 certs via CA)
+        S->>A: gRPC call over mTLS channel
+        A->>A: Confirm verified peer X.509 certificate & optional CN allowlist
+    end
+    A->>A: Forward to TaskInterceptor & gRPC service
+```
+
+### Key & Certificate Provisioning Example
+
+Generate an Ed25519 key pair for `jwt` mode (PEM files are automatically reloaded when modified):
+
+```bash
+openssl genpkey -algorithm ED25519 -out jwt-private.pem
+openssl pkey -in jwt-private.pem -pubout -out jwt-public.pem
+chmod 600 jwt-private.pem
+```
+
+Place keys/certificates in `bigtop-manager.security.grpc.certs-dir` (`GRPC_CERTS_DIR`) using conventional filenames (individual `jwt.*` / `tls.*` path overrides remain supported):
+
+- **Server (`GRPC_CERTS_DIR`)**: `jwt-private.pem` (Server only), `jwt-public.pem`, and optionally `ca.crt`, `server-client.crt`, `server-client.key` (PKCS#8, `chmod 600`).
+- **Automatic Agent Provisioning**: When adding hosts via Server SSH provisioning (`setup-agent.sh`), the Server automatically pushes `jwt-public.pem` (and `ca.crt` when TLS is enabled) into `<agent>/conf/certs/` and writes `<agent>/conf/grpc-security.env` (sourced automatically by `bin/agent.sh`), eliminating manual per-host JWT configuration.
+- **Agent TLS/mTLS (`GRPC_CERTS_DIR`)**: `agent.crt`, `agent.key` (PKCS#8, `chmod 600`), and `ca.crt`. In `mtls` mode, Agent automatically enforces `ClientAuth.REQUIRE` on the Netty gRPC server.
+
+### Defense in Depth
+
+- **Agent Binding**: `grpc.server.address` defaults to `127.0.0.1` for safety; during multi-node Server SSH provisioning, `GRPC_ADDRESS` is automatically set to the host's management address in `conf/grpc-security.env`.
+- **Custom Command Allowlist**: `StackExecutor` restricts reflective invocation to standard lifecycle methods (`add`, `configure`, `start`, `stop`, `status`, `prepare`, `init`, `clean`, `check`) or methods explicitly annotated with `@CustomCommand`.
+- **OS Account Lookup Hardening**: `LinuxAccountUtils` validates POSIX account names and executes `id -u` / `getent group` directly without invoking `sh -c`.

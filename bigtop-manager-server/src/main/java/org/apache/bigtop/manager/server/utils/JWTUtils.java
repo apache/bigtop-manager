@@ -44,7 +44,7 @@ public class JWTUtils {
     /**
      * Dev-only fallback secret to preserve local boot for contributors.
      * <p>
-     * In production, configure `bigtop-manager.security.jwt.secret`.
+     * In production, configure `bigtop-manager.security.http.jwt.secret`.
      */
     static final String DEFAULT_DEV_SECRET = "r0PGVyvjKOxUBwGt";
 
@@ -104,6 +104,6 @@ public class JWTUtils {
         }
 
         throw new IllegalStateException(
-                "JWT secret is not configured. Please set bigtop-manager.security.jwt.secret (or enable allowDefaultSecret for dev only).");
+                "JWT secret is not configured. Please set bigtop-manager.security.http.jwt.secret (or enable allowDefaultSecret for dev only).");
     }
 }
