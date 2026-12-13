@@ -36,12 +36,11 @@ public class MCPInterceptor implements HandlerInterceptor {
     @Autowired
     private TokenAuthenticator tokenAuthenticator;
 
-    private ResponseEntity<?> responseEntity;
-
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler)
             throws Exception {
-        if (checkAuthenticated(request)) {
+        ResponseEntity<?> responseEntity = tokenAuthenticator.authenticate(request);
+        if (responseEntity == null) {
             return HandlerInterceptor.super.preHandle(request, response, handler);
         } else {
             response.setHeader("Content-Type", "application/json; charset=UTF-8");
@@ -63,11 +62,6 @@ public class MCPInterceptor implements HandlerInterceptor {
         SessionUserHolder.clear();
 
         HandlerInterceptor.super.afterCompletion(request, response, handler, ex);
-    }
-
-    private Boolean checkAuthenticated(HttpServletRequest request) {
-        responseEntity = tokenAuthenticator.authenticate(request);
-        return responseEntity == null;
     }
 
     private Boolean checkPermission() {
