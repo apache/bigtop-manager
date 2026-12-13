@@ -28,6 +28,23 @@ server:
   port: 8080  # Modify to desired port, default is 8080
 ```
 
+### JWT Secret Configuration (Required)
+Bigtop Manager requires a strong random JWT signing secret of at least 32 bytes (256 bits) to start. Set it via the `BIGTOP_MANAGER_JWT_SECRET` environment variable (recommended for production and Kubernetes deployments) or in `conf/application.yml`:
+
+```bash
+# Generate a strong random secret (at least 32 bytes)
+export BIGTOP_MANAGER_JWT_SECRET="$(openssl rand -base64 32)"
+```
+
+Or configure it directly in `conf/application.yml`:
+
+```yaml
+bigtop-manager:
+  security:
+    jwt:
+      secret: "<at-least-32-byte-random-secret>"
+```
+
 ## Create MySQL User
 ```sql
 -- Create database (execute the second line first if password policy needs adjustment)
