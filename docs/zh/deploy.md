@@ -28,6 +28,23 @@ server:
   port: 8080  # 修改为实际需要的端口，默认为8080
 ```
 
+### JWT 密钥配置（必填）
+Bigtop Manager 启动时要求配置长度至少为 32 字节（256-bit）的随机 JWT 签名密钥。推荐通过环境变量 `BIGTOP_MANAGER_JWT_SECRET`（适合生产与 Kubernetes 部署）或在 `conf/application.yml` 中配置：
+
+```bash
+# 生成强随机密钥（至少 32 字节）
+export BIGTOP_MANAGER_JWT_SECRET="$(openssl rand -base64 32)"
+```
+
+或直接在 `conf/application.yml` 中配置：
+
+```yaml
+bigtop-manager:
+  security:
+    jwt:
+      secret: "<至少32字节的随机密钥>"
+```
+
 ## 创建MySQL用户及授权
 ```sql
 -- 创建数据库（若需降低密码策略可先执行第二行）
