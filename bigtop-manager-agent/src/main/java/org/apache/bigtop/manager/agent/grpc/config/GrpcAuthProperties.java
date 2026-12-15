@@ -66,7 +66,7 @@ public class GrpcAuthProperties extends BaseGrpcAuthProperties {
         private String issuer = GrpcAuthConstants.DEFAULT_ISSUER;
 
         /**
-         * Optional expected audience claim (e.g. this agent's hostname).
+         * Required in JWT mode. Must match the Agent hostname registered with the Server.
          */
         private String audience;
 

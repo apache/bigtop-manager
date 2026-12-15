@@ -21,7 +21,7 @@
 set -e
 
 [ $# -lt 3 ] && {
-    info "Usage: $0 <dir_prefix> <repo_url> <grpc_port> [checksum_alg checksum_value]"
+    info "Usage: $0 <dir_prefix> <repo_url> <grpc_port> [checksum_alg checksum_value staging_dir]"
     exit 1
 }
 
@@ -53,6 +53,12 @@ REPO_URL="$2"
 GRPC_PORT="$3"
 CHECK_ALG="${4:-}"
 CHECK_VAL="${5:-}"
+STAGING_DIR="${6:-./.grpc-auth}"
+if [[ "$STAGING_DIR" != "./.grpc-auth" ]] \
+    && [[ ! "$STAGING_DIR" =~ ^\./\.grpc-auth-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; then
+    error "Invalid gRPC authentication staging directory"
+    exit 1
+fi
 
 TAR_FILE="${DIR_PREFIX}/bigtop-manager-agent.tar.gz"
 TARGET_DIR="${DIR_PREFIX}/bigtop-manager-agent"
@@ -144,7 +150,7 @@ deploy_agent() {
 }
 
 provision_grpc_auth() {
-    local staging_dir="./.grpc-auth"
+    local staging_dir="$STAGING_DIR"
     [ -d "$staging_dir" ] || return 0
 
     mkdir -p "${TARGET_DIR}/conf/certs"
@@ -161,8 +167,12 @@ provision_grpc_auth() {
         chmod 644 "${TARGET_DIR}/conf/certs/agent.crt"
     fi
     if [ -f "${staging_dir}/agent.key" ]; then
-        cp -f "${staging_dir}/agent.key" "${TARGET_DIR}/conf/certs/agent.key"
-        chmod 600 "${TARGET_DIR}/conf/certs/agent.key"
+        (
+            umask 077
+            [ ! -e "${TARGET_DIR}/conf/certs/agent.key" ] || chmod 600 "${TARGET_DIR}/conf/certs/agent.key"
+            cp -f "${staging_dir}/agent.key" "${TARGET_DIR}/conf/certs/agent.key"
+            chmod 600 "${TARGET_DIR}/conf/certs/agent.key"
+        )
     fi
     if [ -f "${staging_dir}/grpc-auth.env" ]; then
         cp -f "${staging_dir}/grpc-auth.env" "${TARGET_DIR}/conf/grpc-auth.env"

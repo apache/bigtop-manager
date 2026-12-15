@@ -53,6 +53,10 @@ public class AuthInterceptor implements ServerInterceptor {
 
         if (authMode.isJwt()) {
             GrpcAuthProperties.Jwt jwt = this.authProperties.getJwt();
+            if (jwt == null || jwt.getAudience() == null || jwt.getAudience().isBlank()) {
+                throw new IllegalStateException(
+                        "Agent gRPC 'jwt' mode requires grpc.auth.jwt.audience (or GRPC_AUTH_JWT_AUDIENCE)");
+            }
             String publicKeyPath = this.authProperties.resolveJwtPublicKeyPath();
             if (publicKeyPath == null || publicKeyPath.isBlank()) {
                 log.error(
@@ -63,10 +67,7 @@ public class AuthInterceptor implements ServerInterceptor {
                 this.jwtVerifier = null;
             } else {
                 this.jwtVerifier = new GrpcJwtTokenVerifier(
-                        publicKeyPath,
-                        jwt != null ? jwt.getIssuer() : GrpcAuthConstants.DEFAULT_ISSUER,
-                        jwt != null ? jwt.getAudience() : null,
-                        jwt != null ? jwt.getClockSkewSeconds() : GrpcAuthConstants.DEFAULT_CLOCK_SKEW_SECONDS);
+                        publicKeyPath, jwt.getIssuer(), jwt.getAudience(), jwt.getClockSkewSeconds());
             }
         } else {
             this.jwtVerifier = null;

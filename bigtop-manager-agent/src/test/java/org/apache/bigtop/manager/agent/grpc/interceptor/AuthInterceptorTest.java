@@ -26,6 +26,9 @@ import org.apache.bigtop.manager.grpc.auth.PemKeyLoader;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 import io.grpc.Attributes;
@@ -49,6 +52,8 @@ import java.security.cert.X509Certificate;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -71,10 +76,23 @@ public class AuthInterceptorTest {
         when(call.getAttributes()).thenReturn(Attributes.EMPTY);
     }
 
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = " \t")
+    public void testJwtModeRequiresAnAudienceOnStartup(String audience) {
+        GrpcAuthProperties props = new GrpcAuthProperties();
+        props.setMode("jwt");
+        props.getJwt().setAudience(audience);
+
+        IllegalStateException failure = assertThrows(IllegalStateException.class, () -> new AuthInterceptor(props));
+        assertTrue(failure.getMessage().contains("grpc.auth.jwt.audience"));
+    }
+
     @Test
     public void testJwtModeRejectsWhenPublicKeyNotConfigured() {
         GrpcAuthProperties props = new GrpcAuthProperties();
         props.setMode("jwt");
+        props.getJwt().setAudience("agent-1");
         AuthInterceptor interceptor = new AuthInterceptor(props);
 
         Metadata headers = new Metadata();
@@ -97,6 +115,7 @@ public class AuthInterceptorTest {
         GrpcAuthProperties props = new GrpcAuthProperties();
         props.setMode("jwt");
         props.setCertsDir(tempDir.toString());
+        props.getJwt().setAudience("agent-1");
         AuthInterceptor interceptor = new AuthInterceptor(props);
 
         interceptor.interceptCall(call, new Metadata(), next);
@@ -118,6 +137,7 @@ public class AuthInterceptorTest {
         GrpcAuthProperties props = new GrpcAuthProperties();
         props.setMode("jwt");
         props.setCertsDir(tempDir.toString());
+        props.getJwt().setAudience("agent-1");
         AuthInterceptor interceptor = new AuthInterceptor(props);
 
         GrpcJwtTokenProvider provider =

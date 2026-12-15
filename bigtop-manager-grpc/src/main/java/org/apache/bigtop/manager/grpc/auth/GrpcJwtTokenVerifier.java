@@ -60,9 +60,12 @@ public class GrpcJwtTokenVerifier {
             String expectedAudience,
             long clockSkewSeconds,
             Clock clock) {
+        if (expectedAudience == null || expectedAudience.isBlank()) {
+            throw new IllegalArgumentException("Expected JWT audience must not be blank");
+        }
         this.publicKeySupplier = publicKeySupplier;
         this.expectedIssuer = expectedIssuer == null ? null : expectedIssuer.trim();
-        this.expectedAudience = expectedAudience == null ? null : expectedAudience.trim();
+        this.expectedAudience = expectedAudience.trim();
         this.clockSkewSeconds = Math.max(0L, clockSkewSeconds);
         this.clock = clock == null ? Clock.systemUTC() : clock;
     }
@@ -140,11 +143,8 @@ public class GrpcJwtTokenVerifier {
             }
         }
 
-        if (expectedAudience != null && !expectedAudience.isEmpty()) {
-            Object aud = claims.get("aud");
-            if (!expectedAudience.equals(aud)) {
-                throw new GrpcAuthException("JWT audience mismatch");
-            }
+        if (!expectedAudience.equals(claims.get("aud"))) {
+            throw new GrpcAuthException("JWT audience mismatch");
         }
 
         Object jtiObj = claims.get("jti");

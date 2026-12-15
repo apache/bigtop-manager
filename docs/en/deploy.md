@@ -45,6 +45,10 @@ grpc:
 
 Use `jwt` (the default) for JWT over TLS, or `mtls` for mutual TLS. When `auto-generate-certs` is enabled, the Server initializes the credentials for the selected mode on startup. If the Server manages the CA signing key, it also issues a certificate for each Agent installed over SSH.
 
+For Server-issued Agent certificates, the target host needs `openssl`: it generates the Agent TLS private key locally and sends a signed certificate request to the Server. The private key remains on the target host. The SSH host identity must be protected by the deployment environment; the current SSH client does not verify host keys.
+
+For JWT mode, the Agent's `grpc.auth.jwt.audience` (`GRPC_AUTH_JWT_AUDIENCE`) must match the hostname registered with the Server. SSH installation sets this value automatically.
+
 To supply your own certificates, set `auto-generate-certs: false` and provide `ca.crt` in the Server's and Agents' certificate directories. Place `agent.crt` and `agent.key` on each Agent before installation. On the Server, provide `server-client.crt` and `server-client.key` for `mtls`, or `jwt-private.pem` and `jwt-public.pem` for `jwt`. In `jwt` mode, SSH installation copies `jwt-public.pem` to the Agents.
 
 ## Create MySQL User

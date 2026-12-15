@@ -20,6 +20,9 @@ package org.apache.bigtop.manager.grpc.auth;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -33,6 +36,7 @@ import java.time.ZoneOffset;
 import java.util.Base64;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 public class GrpcJwtAuthTest {
@@ -51,6 +55,24 @@ public class GrpcJwtAuthTest {
         assertDoesNotThrow(() -> verifier.verify(token));
     }
 
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = "agent-2")
+    public void testRejectsMissingOrMismatchedAudience(String tokenAudience) throws Exception {
+        KeyPair keyPair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        Clock clock = Clock.fixed(Instant.ofEpochSecond(1_700_000_000L), ZoneOffset.UTC);
+        GrpcJwtTokenProvider provider =
+                new GrpcJwtTokenProvider(keyPair.getPrivate(), GrpcAuthConstants.DEFAULT_ISSUER, 60, clock);
+        GrpcJwtTokenVerifier verifier =
+                new GrpcJwtTokenVerifier(keyPair.getPublic(), GrpcAuthConstants.DEFAULT_ISSUER, "agent-1", 30, clock);
+
+        String token = provider.generateToken(tokenAudience);
+        assertEquals(
+                "JWT audience mismatch",
+                assertThrows(GrpcAuthException.class, () -> verifier.verify(token))
+                        .getMessage());
+    }
+
     @Test
     public void testRsaSignAndVerify() throws Exception {
         KeyPairGenerator kpg = KeyPairGenerator.getInstance("RSA");
@@ -61,7 +83,7 @@ public class GrpcJwtAuthTest {
         GrpcJwtTokenProvider provider =
                 new GrpcJwtTokenProvider(keyPair.getPrivate(), GrpcAuthConstants.DEFAULT_ISSUER, 60, clock);
         GrpcJwtTokenVerifier verifier =
-                new GrpcJwtTokenVerifier(keyPair.getPublic(), GrpcAuthConstants.DEFAULT_ISSUER, null, 30, clock);
+                new GrpcJwtTokenVerifier(keyPair.getPublic(), GrpcAuthConstants.DEFAULT_ISSUER, "agent-2", 30, clock);
 
         String token = provider.generateToken("agent-2");
         assertDoesNotThrow(() -> verifier.verify(token));
@@ -75,14 +97,14 @@ public class GrpcJwtAuthTest {
         GrpcJwtTokenProvider provider =
                 new GrpcJwtTokenProvider(keyPair.getPrivate(), GrpcAuthConstants.DEFAULT_ISSUER, 60, clock);
         GrpcJwtTokenVerifier verifier =
-                new GrpcJwtTokenVerifier(keyPair.getPublic(), GrpcAuthConstants.DEFAULT_ISSUER, null, 30, clock);
+                new GrpcJwtTokenVerifier(keyPair.getPublic(), GrpcAuthConstants.DEFAULT_ISSUER, "agent-1", 30, clock);
 
         String token = provider.generateToken("agent-1");
         String[] parts = token.split("\\.");
         String tamperedPayload = Base64.getUrlEncoder()
                 .withoutPadding()
                 .encodeToString(
-                        "{\"iss\":\"bigtop-manager-server\",\"aud\":\"agent-99\",\"iat\":1700000000,\"exp\":1700000060,\"jti\":\"x\"}"
+                        "{\"iss\":\"bigtop-manager-server\",\"aud\":\"agent-1\",\"iat\":1700000000,\"exp\":1700000060,\"jti\":\"x\"}"
                                 .getBytes(StandardCharsets.UTF_8));
         String tampered = parts[0] + "." + tamperedPayload + "." + parts[2];
 
@@ -97,8 +119,8 @@ public class GrpcJwtAuthTest {
 
         GrpcJwtTokenProvider provider =
                 new GrpcJwtTokenProvider(keyPair.getPrivate(), GrpcAuthConstants.DEFAULT_ISSUER, 60, issueClock);
-        GrpcJwtTokenVerifier verifier =
-                new GrpcJwtTokenVerifier(keyPair.getPublic(), GrpcAuthConstants.DEFAULT_ISSUER, null, 30, verifyClock);
+        GrpcJwtTokenVerifier verifier = new GrpcJwtTokenVerifier(
+                keyPair.getPublic(), GrpcAuthConstants.DEFAULT_ISSUER, "agent-1", 30, verifyClock);
 
         String token = provider.generateToken("agent-1");
         assertThrows(GrpcAuthException.class, () -> verifier.verify(token));
@@ -113,7 +135,7 @@ public class GrpcJwtAuthTest {
         Clock clock = Clock.fixed(Instant.ofEpochSecond(1_700_000_000L), ZoneOffset.UTC);
 
         GrpcJwtTokenVerifier edVerifier =
-                new GrpcJwtTokenVerifier(edKeyPair.getPublic(), GrpcAuthConstants.DEFAULT_ISSUER, null, 30, clock);
+                new GrpcJwtTokenVerifier(edKeyPair.getPublic(), GrpcAuthConstants.DEFAULT_ISSUER, "agent-1", 30, clock);
 
         String noneHeader = Base64.getUrlEncoder()
                 .withoutPadding()
@@ -121,7 +143,7 @@ public class GrpcJwtAuthTest {
         String payload = Base64.getUrlEncoder()
                 .withoutPadding()
                 .encodeToString(
-                        "{\"iss\":\"bigtop-manager-server\",\"iat\":1700000000,\"exp\":1700000060,\"jti\":\"id1\"}"
+                        "{\"iss\":\"bigtop-manager-server\",\"aud\":\"agent-1\",\"iat\":1700000000,\"exp\":1700000060,\"jti\":\"id1\"}"
                                 .getBytes(StandardCharsets.UTF_8));
         assertThrows(GrpcAuthException.class, () -> edVerifier.verify(noneHeader + "." + payload + ".sig"));
 
@@ -139,7 +161,7 @@ public class GrpcJwtAuthTest {
         GrpcJwtTokenProvider provider =
                 new GrpcJwtTokenProvider(keyPair.getPrivate(), GrpcAuthConstants.DEFAULT_ISSUER, 60, clock);
         GrpcJwtTokenVerifier verifier =
-                new GrpcJwtTokenVerifier(keyPair.getPublic(), GrpcAuthConstants.DEFAULT_ISSUER, null, 30, clock);
+                new GrpcJwtTokenVerifier(keyPair.getPublic(), GrpcAuthConstants.DEFAULT_ISSUER, "agent-1", 30, clock);
 
         String token = provider.generateToken("agent-1");
         assertDoesNotThrow(() -> verifier.verify(token));
@@ -159,7 +181,7 @@ public class GrpcJwtAuthTest {
         GrpcJwtTokenProvider provider =
                 new GrpcJwtTokenProvider(privFile.toString(), GrpcAuthConstants.DEFAULT_ISSUER, 60);
         GrpcJwtTokenVerifier verifier =
-                new GrpcJwtTokenVerifier(pubFile.toString(), GrpcAuthConstants.DEFAULT_ISSUER, null, 30);
+                new GrpcJwtTokenVerifier(pubFile.toString(), GrpcAuthConstants.DEFAULT_ISSUER, "agent-1", 30);
 
         String token1 = provider.generateToken("agent-1");
         assertDoesNotThrow(() -> verifier.verify(token1));

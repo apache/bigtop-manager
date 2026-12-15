@@ -134,9 +134,13 @@ public final class GrpcPkiUtils {
         }
     }
 
-    public static PemCertKeyPair issueAgentCertificate(String caCertPath, String caKeyPath, String hostname) {
+    public static String issueAgentCertificate(
+            String caCertPath, String caKeyPath, String hostname, PublicKey agentPublicKey) {
         if (hostname == null || hostname.isBlank()) {
             throw new GrpcAuthException("Agent hostname must not be blank when issuing TLS certificate");
+        }
+        if (agentPublicKey == null) {
+            throw new GrpcAuthException("Agent public key must not be null");
         }
         String trimmedHost = hostname.trim();
         try {
@@ -149,19 +153,16 @@ public final class GrpcPkiUtils {
             sans.add("localhost");
             sans.add("127.0.0.1");
 
-            KeyPair keyPair = generateRsaKeyPair();
             byte[] certDer = buildSignedCertificate(
                     issuerCn,
                     trimmedHost,
-                    keyPair.getPublic(),
+                    agentPublicKey,
                     caKey,
                     false,
                     OID_EKU_SERVER_AUTH,
                     new ArrayList<>(sans),
                     DEFAULT_VALIDITY_DAYS);
-            return new PemCertKeyPair(
-                    toPem("CERTIFICATE", certDer),
-                    toPem("PRIVATE KEY", keyPair.getPrivate().getEncoded()));
+            return toPem("CERTIFICATE", certDer);
         } catch (GeneralSecurityException | IOException e) {
             throw new GrpcAuthException("Failed to issue agent certificate for host=" + trimmedHost, e);
         }

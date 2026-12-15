@@ -19,13 +19,22 @@
 package org.apache.bigtop.manager.server.grpc;
 
 import org.apache.bigtop.manager.grpc.auth.GrpcAuthConstants;
+import org.apache.bigtop.manager.grpc.auth.GrpcAuthException;
 import org.apache.bigtop.manager.grpc.auth.GrpcJwtTokenVerifier;
+import org.apache.bigtop.manager.grpc.auth.GrpcPkiUtils;
 import org.apache.bigtop.manager.grpc.auth.PemKeyLoader;
 import org.apache.bigtop.manager.server.config.JwtProperties;
 import org.apache.bigtop.manager.server.exception.ApiException;
 import org.apache.bigtop.manager.server.service.impl.HostServiceImpl;
 
+import org.bouncycastle.asn1.x500.X500Name;
+import org.bouncycastle.openssl.jcajce.JcaPEMWriter;
+import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
+import org.bouncycastle.pkcs.PKCS10CertificationRequest;
+import org.bouncycastle.pkcs.jcajce.JcaPKCS10CertificationRequestBuilder;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.context.properties.ConfigurationPropertiesBindingPostProcessor;
 import org.springframework.boot.env.YamlPropertySourceLoader;
@@ -41,14 +50,17 @@ import io.grpc.Metadata;
 import io.grpc.MethodDescriptor;
 
 import java.io.ByteArrayInputStream;
+import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.security.PublicKey;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -185,13 +197,13 @@ public class GrpcClientAuthTest {
         props.setMode("jwt");
         props.setCertsDir(tempDir.toString());
 
-        String cmd = HostServiceImpl.buildGrpcAuthProvisionCommand(props, "/opt", TEST_HOST);
-        assertNotNull(cmd);
+        String cmd = HostServiceImpl.buildGrpcAuthProvisionCommand(props, "/opt", TEST_HOST, "./.test-stage", null);
         assertTrue(cmd.contains("-----BEGIN PUBLIC KEY-----"));
         assertTrue(cmd.contains("-----BEGIN CERTIFICATE-----"));
-        assertTrue(!cmd.contains("-----BEGIN PRIVATE KEY-----"));
-        assertTrue(cmd.contains("> ./.grpc-auth/grpc-auth.env\n"));
-        assertTrue(cmd.contains("chmod 600 ./.grpc-auth/grpc-auth.env"));
+        assertFalse(cmd.contains("PRIVATE KEY"));
+        assertFalse(cmd.contains("agent.key"));
+        assertTrue(cmd.contains("> './.test-stage/grpc-auth.env'\n"));
+        assertTrue(cmd.contains("chmod 600 './.test-stage/grpc-auth.env'"));
         assertTrue(cmd.contains("GRPC_ADDRESS='0.0.0.0'"));
         assertTrue(cmd.contains("GRPC_AUTH_MODE='jwt'"));
         assertTrue(cmd.contains("GRPC_CERTS_DIR='/opt/bigtop-manager-agent/conf/certs'"));
@@ -253,25 +265,28 @@ public class GrpcClientAuthTest {
     }
 
     @Test
-    public void testAutoProvisionCommandIssuesPerHostAgentCertWhenCaKeyPresent(@TempDir Path tempDir) throws Exception {
+    public void testSignsVerifiedCsrWithRegisteredHostIdentity(@TempDir Path tempDir) throws Exception {
         GrpcClientProperties props = new GrpcClientProperties();
         props.setMode("jwt");
         props.setCertsDir(tempDir.toString());
         GrpcAuthBootstrap.ensureCredentials(props);
 
-        String cmd = HostServiceImpl.buildGrpcAuthProvisionCommand(props, "/opt", TEST_HOST);
-        assertNotNull(cmd);
-        assertTrue(cmd.contains("./.grpc-auth/jwt-public.pem"));
-        assertTrue(cmd.contains("./.grpc-auth/ca.crt"));
-        assertTrue(cmd.contains("./.grpc-auth/agent.crt"));
-        assertTrue(cmd.contains("./.grpc-auth/agent.key"));
-        assertTrue(cmd.contains("chmod 600 ./.grpc-auth/agent.key"));
-
-        // Verify issued agent cert parses as a valid X.509 certificate signed by the generated CA
-        int start = cmd.indexOf("cat << 'EOF' > ./.grpc-auth/agent.crt\n")
-                + "cat << 'EOF' > ./.grpc-auth/agent.crt\n".length();
-        int end = cmd.indexOf("EOF\n", start);
-        String agentCertPem = cmd.substring(start, end);
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+        generator.initialize(2048);
+        KeyPair agent = generator.generateKeyPair();
+        String request = createRequest(agent, agent, "SHA256withRSA");
+        String agentCertPem = GrpcPkiUtils.issueAgentCertificate(
+                tempDir.resolve("ca.crt").toString(),
+                tempDir.resolve("ca.key").toString(),
+                TEST_HOST,
+                AgentCertificateRequest.verifiedPublicKey(request));
+        String cmd =
+                HostServiceImpl.buildGrpcAuthProvisionCommand(props, "/opt", TEST_HOST, "./.test-stage", agentCertPem);
+        assertTrue(cmd.contains("./.test-stage/jwt-public.pem"));
+        assertTrue(cmd.contains("./.test-stage/ca.crt"));
+        assertTrue(cmd.contains("./.test-stage/agent.crt"));
+        assertFalse(cmd.contains("agent.key"));
+        assertFalse(cmd.contains("PRIVATE KEY"));
 
         CertificateFactory cf = CertificateFactory.getInstance("X.509");
         X509Certificate caX509 = (X509Certificate)
@@ -280,6 +295,80 @@ public class GrpcClientAuthTest {
                 cf.generateCertificate(new ByteArrayInputStream(agentCertPem.getBytes(StandardCharsets.UTF_8)));
 
         assertDoesNotThrow(() -> agentX509.verify(caX509.getPublicKey()));
+        assertEquals(agent.getPublic(), agentX509.getPublicKey());
         assertTrue(agentX509.getSubjectAlternativeNames().stream().anyMatch(san -> TEST_HOST.equals(san.get(1))));
+        assertFalse(agentX509.getSubjectX500Principal().getName().contains("untrusted-csr-name"));
+        assertTrue(agentX509.getExtendedKeyUsage().contains("1.3.6.1.5.5.7.3.1"));
+    }
+
+    @Test
+    public void testRejectsInvalidOrWeakCertificateRequests() throws Exception {
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+        generator.initialize(2048);
+        KeyPair subject = generator.generateKeyPair();
+        KeyPair wrongSigner = generator.generateKeyPair();
+        assertThrows(
+                GrpcAuthException.class,
+                () -> AgentCertificateRequest.verifiedPublicKey(createRequest(subject, wrongSigner, "SHA256withRSA")));
+        assertThrows(
+                GrpcAuthException.class,
+                () -> AgentCertificateRequest.verifiedPublicKey(createRequest(subject, subject, "SHA384withRSA")));
+        generator.initialize(1024);
+        KeyPair weak = generator.generateKeyPair();
+        assertThrows(
+                GrpcAuthException.class,
+                () -> AgentCertificateRequest.verifiedPublicKey(createRequest(weak, weak, "SHA256withRSA")));
+        assertThrows(GrpcAuthException.class, () -> AgentCertificateRequest.verifiedPublicKey("not a CSR"));
+    }
+
+    @Test
+    @Timeout(30)
+    @EnabledIfSystemProperty(named = "bigtop.test.openssl", matches = "true")
+    public void testAgentHostGeneratesCsrWithoutSendingPrivateKey(@TempDir Path tempDir) throws Exception {
+        String stage = "./.grpc-auth-test";
+        String command = HostServiceImpl.buildAgentCsrCommand(stage);
+        Files.createDirectory(tempDir.resolve(".grpc-auth-test"));
+        Path errorLog = tempDir.resolve("openssl-stderr");
+        ProcessBuilder builder = new ProcessBuilder("bash", "-c", command)
+                .directory(tempDir.toFile())
+                .redirectError(errorLog.toFile());
+        builder.environment().put("MSYS_NO_PATHCONV", "1");
+        Process process = builder.start();
+        String csr = new String(process.getInputStream().readAllBytes(), StandardCharsets.US_ASCII);
+        assertTrue(process.waitFor(20, TimeUnit.SECONDS));
+        assertEquals(0, process.exitValue(), Files.readString(errorLog));
+        assertFalse(csr.contains("PRIVATE KEY"));
+        assertFalse(command.contains("PRIVATE KEY"));
+        Path key = tempDir.resolve(".grpc-auth-test").resolve("agent.key");
+        assertTrue(Files.isRegularFile(key));
+
+        GrpcClientProperties props = new GrpcClientProperties();
+        props.setMode("mtls");
+        props.setCertsDir(tempDir.toString());
+        GrpcAuthBootstrap.ensureCredentials(props);
+        PublicKey csrKey = AgentCertificateRequest.verifiedPublicKey(csr);
+        String certificate = GrpcPkiUtils.issueAgentCertificate(
+                tempDir.resolve("ca.crt").toString(), tempDir.resolve("ca.key").toString(), TEST_HOST, csrKey);
+        X509Certificate x509 = (X509Certificate) CertificateFactory.getInstance("X.509")
+                .generateCertificate(new ByteArrayInputStream(certificate.getBytes(StandardCharsets.US_ASCII)));
+        assertEquals(csrKey, x509.getPublicKey());
+        java.security.Signature proof = java.security.Signature.getInstance("SHA256withRSA");
+        proof.initSign(PemKeyLoader.parsePrivateKeyPem(Files.readString(key)));
+        proof.update(new byte[] {1, 2, 3});
+        byte[] signature = proof.sign();
+        proof.initVerify(x509);
+        proof.update(new byte[] {1, 2, 3});
+        assertTrue(proof.verify(signature));
+    }
+
+    private static String createRequest(KeyPair subject, KeyPair signer, String algorithm) throws Exception {
+        PKCS10CertificationRequest request = new JcaPKCS10CertificationRequestBuilder(
+                        new X500Name("CN=untrusted-csr-name"), subject.getPublic())
+                .build(new JcaContentSignerBuilder(algorithm).build(signer.getPrivate()));
+        StringWriter writer = new StringWriter();
+        try (JcaPEMWriter pem = new JcaPEMWriter(writer)) {
+            pem.writeObject(request);
+        }
+        return writer.toString();
     }
 }

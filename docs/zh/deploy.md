@@ -45,6 +45,10 @@ grpc:
 
 默认的 `jwt` 模式通过 TLS 传输 JWT；`mtls` 模式使用双向 TLS。启用 `auto-generate-certs` 后，Server 会在启动时初始化所选模式所需的凭据。若 CA 签名密钥由 Server 管理，通过 SSH 安装 Agent 时也会为各节点签发证书。
 
+由 Server 签发 Agent 证书时，目标主机需要安装 `openssl`：它在本地生成 Agent TLS 私钥，并将签名的证书请求发送给 Server；私钥不会离开目标主机。当前 SSH 客户端不验证主机密钥，部署环境须保障 SSH 目标主机身份可信。
+
+在 JWT 模式下，Agent 的 `grpc.auth.jwt.audience`（`GRPC_AUTH_JWT_AUDIENCE`）必须与在 Server 中登记的主机名一致。通过 SSH 安装时会自动设置该值。
+
 如使用自备证书，将 `auto-generate-certs` 设为 `false`，并在 Server 和 Agent 的证书目录中放置 `ca.crt`。安装前在各 Agent 上放置 `agent.crt` 和 `agent.key`。Server 端在 `mtls` 模式下需提供 `server-client.crt` 和 `server-client.key`，在 `jwt` 模式下需提供 `jwt-private.pem` 和 `jwt-public.pem`；通过 SSH 安装时会将 `jwt-public.pem` 同步给 Agent。
 
 ## 创建MySQL用户及授权

@@ -31,12 +31,14 @@ import org.apache.bigtop.manager.dao.repository.HostDao;
 import org.apache.bigtop.manager.dao.repository.RepoDao;
 import org.apache.bigtop.manager.grpc.auth.GrpcAuthConstants;
 import org.apache.bigtop.manager.grpc.auth.GrpcAuthMode;
+import org.apache.bigtop.manager.grpc.auth.GrpcPkiUtils;
 import org.apache.bigtop.manager.grpc.auth.PemKeyLoader;
 import org.apache.bigtop.manager.server.enums.ApiExceptionEnum;
 import org.apache.bigtop.manager.server.enums.HealthyStatusEnum;
 import org.apache.bigtop.manager.server.enums.HostAuthTypeEnum;
 import org.apache.bigtop.manager.server.enums.InstalledStatusEnum;
 import org.apache.bigtop.manager.server.exception.ApiException;
+import org.apache.bigtop.manager.server.grpc.AgentCertificateRequest;
 import org.apache.bigtop.manager.server.grpc.GrpcClient;
 import org.apache.bigtop.manager.server.grpc.GrpcClientProperties;
 import org.apache.bigtop.manager.server.model.converter.ComponentConverter;
@@ -70,6 +72,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -324,55 +327,105 @@ public class HostServiceImpl implements HostService {
             return;
         }
 
-        String authProvisionCmd = buildGrpcAuthProvisionCommand(grpcClientProperties, path, hostname);
-        if (authProvisionCmd != null) {
-            ShellResult provisionResult = execCommandOnRemoteHost(hostDTO, hostname, authProvisionCmd);
-            if (provisionResult.getExitCode() != MessageConstants.SUCCESS_CODE) {
-                log.error(
-                        "Unable to provision gRPC authentication files, hostname: {}, msg: {}",
-                        hostname,
-                        provisionResult);
-                installedStatusVO.setStatus(InstalledStatusEnum.FAILED);
-                installedStatusVO.setMessage(provisionResult.getErrMsg());
-                return;
-            }
-        }
-
-        command = "./setup-agent.sh " + path + " " + repoUrl + " " + grpcPort;
-        ShellResult result = execCommandOnRemoteHost(hostDTO, hostname, command);
-        if (result.getExitCode() != MessageConstants.SUCCESS_CODE) {
-            log.error("Unable to setup agent, hostname: {}, msg: {}", hostname, result);
+        String stagingDir = "./.grpc-auth-" + UUID.randomUUID();
+        ShellResult stage = execCommandOnRemoteHost(hostDTO, hostname, "umask 077\nmkdir -- " + shellQuote(stagingDir));
+        if (!Integer.valueOf(MessageConstants.SUCCESS_CODE).equals(stage.getExitCode())) {
+            log.error("Unable to create gRPC staging directory on {}: {}", hostname, stage.getErrMsg());
             installedStatusVO.setStatus(InstalledStatusEnum.FAILED);
-            installedStatusVO.setMessage(result.getErrMsg());
+            installedStatusVO.setMessage("Unable to create gRPC authentication staging directory over SSH");
             return;
         }
+        try {
+            if (!provisionGrpcAuthFiles(hostDTO, hostname, stagingDir)) {
+                installedStatusVO.setStatus(InstalledStatusEnum.FAILED);
+                installedStatusVO.setMessage("Unable to provision gRPC authentication files over SSH");
+                return;
+            }
 
-        installedStatusVO.setStatus(InstalledStatusEnum.SUCCESS);
+            command = "./setup-agent.sh " + shellQuote(path) + " " + shellQuote(repoUrl) + " " + grpcPort + " '' '' "
+                    + shellQuote(stagingDir);
+            ShellResult result = execCommandOnRemoteHost(hostDTO, hostname, command);
+            if (!Integer.valueOf(MessageConstants.SUCCESS_CODE).equals(result.getExitCode())) {
+                log.error("Unable to setup agent, hostname: {}, msg: {}", hostname, result);
+                installedStatusVO.setStatus(InstalledStatusEnum.FAILED);
+                installedStatusVO.setMessage(result.getErrMsg());
+                return;
+            }
+            installedStatusVO.setStatus(InstalledStatusEnum.SUCCESS);
+        } finally {
+            try {
+                ShellResult cleanup = execCommandOnRemoteHost(hostDTO, hostname, "rm -rf -- " + shellQuote(stagingDir));
+                if (!Integer.valueOf(MessageConstants.SUCCESS_CODE).equals(cleanup.getExitCode())) {
+                    log.warn("Unable to clean gRPC staging directory {} on {}", stagingDir, hostname);
+                }
+            } catch (Exception e) {
+                log.warn("Unable to clean gRPC staging directory {} on {}", stagingDir, hostname, e);
+            }
+        }
+    }
+
+    private boolean provisionGrpcAuthFiles(HostDTO hostDTO, String hostname, String stagingDir) {
+        try {
+            String caCertPath = grpcClientProperties.resolveTrustCertCollectionPath();
+            String caKeyPath = grpcClientProperties.resolveCaPrivateKeyPath();
+            String agentCert = null;
+            if (caCertPath != null && caKeyPath != null) {
+                ShellResult request = execCommandOnRemoteHost(hostDTO, hostname, buildAgentCsrCommand(stagingDir));
+                if (!Integer.valueOf(MessageConstants.SUCCESS_CODE).equals(request.getExitCode())) {
+                    log.error("Unable to generate agent CSR on {}: {}", hostname, request.getErrMsg());
+                    return false;
+                }
+                agentCert = GrpcPkiUtils.issueAgentCertificate(
+                        caCertPath,
+                        caKeyPath,
+                        hostname,
+                        AgentCertificateRequest.verifiedPublicKey(request.getOutput()));
+            }
+            String command = buildGrpcAuthProvisionCommand(
+                    grpcClientProperties, hostDTO.getAgentDir(), hostname, stagingDir, agentCert);
+            ShellResult result = execCommandOnRemoteHost(hostDTO, hostname, command);
+            if (Integer.valueOf(MessageConstants.SUCCESS_CODE).equals(result.getExitCode())) {
+                return true;
+            }
+            log.error(
+                    "Unable to provision gRPC authentication files on {}: SSH exit code {}",
+                    hostname,
+                    result.getExitCode());
+        } catch (Exception e) {
+            log.error("Unable to provision gRPC authentication files on {}", hostname, e);
+        }
+        return false;
+    }
+
+    public static String buildAgentCsrCommand(String stagingDir) {
+        String keyPath = shellQuote(stagingDir + "/agent.key");
+        String csrPath = shellQuote(stagingDir + "/agent.csr");
+        return "set -e\numask 077\n"
+                + "openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out " + keyPath + "\n"
+                + "openssl req -new -sha256 -key " + keyPath
+                + " -subj '/CN=bigtop-manager-agent' -out " + csrPath + "\n"
+                + "cat -- " + csrPath;
     }
 
     public static String buildGrpcAuthProvisionCommand(
-            GrpcClientProperties clientProperties, String agentDir, String hostname) {
-        if (clientProperties == null) {
-            return null;
-        }
-
+            GrpcClientProperties clientProperties,
+            String agentDir,
+            String hostname,
+            String stagingDir,
+            String agentCert) {
         GrpcAuthMode authMode = clientProperties.resolveMode();
         String targetCertsDir = agentDir + "/bigtop-manager-agent/conf/certs";
-
-        StringBuilder cmd = new StringBuilder();
-        cmd.append("mkdir -p -m 700 ./.grpc-auth\n");
+        StringBuilder cmd = new StringBuilder("set -e\n");
 
         if (authMode.isJwt()) {
             String publicKeyPem = PemKeyLoader.resolvePublicKeyPem(
                     clientProperties.resolveJwtPublicKeyPath(), clientProperties.resolveJwtPrivateKeyPath());
             if (publicKeyPem == null) {
-                log.warn(
-                        "Skipping automatic agent gRPC JWT public key provisioning for {}: "
-                                + "no public key found in certs-dir or alongside server private key",
-                        hostname);
-                return null;
+                throw new IllegalStateException("No gRPC JWT public key available for agent provisioning");
             }
-            cmd.append("cat << 'EOF' > ./.grpc-auth/jwt-public.pem\n")
+            cmd.append("cat << 'EOF' > ")
+                    .append(shellQuote(stagingDir + "/jwt-public.pem"))
+                    .append("\n")
                     .append(publicKeyPem)
                     .append("EOF\n");
         }
@@ -383,7 +436,9 @@ public class HostServiceImpl implements HostService {
                 String caCertContent = java.nio.file.Files.readString(
                         java.nio.file.Path.of(caCertPath), java.nio.charset.StandardCharsets.UTF_8);
                 if (caCertContent.contains("-----BEGIN CERTIFICATE-----") && !caCertContent.contains("PRIVATE KEY")) {
-                    cmd.append("cat << 'EOF' > ./.grpc-auth/ca.crt\n")
+                    cmd.append("cat << 'EOF' > ")
+                            .append(shellQuote(stagingDir + "/ca.crt"))
+                            .append("\n")
                             .append(caCertContent.endsWith("\n") ? caCertContent : caCertContent + "\n")
                             .append("EOF\n");
                 }
@@ -392,26 +447,17 @@ public class HostServiceImpl implements HostService {
             }
         }
 
-        String caKeyPath = clientProperties.resolveCaPrivateKeyPath();
-        if (caCertPath != null
-                && !caCertPath.isBlank()
-                && caKeyPath != null
-                && !caKeyPath.isBlank()
-                && hostname != null
-                && !hostname.isBlank()) {
-            org.apache.bigtop.manager.grpc.auth.GrpcPkiUtils.PemCertKeyPair agentCert =
-                    org.apache.bigtop.manager.grpc.auth.GrpcPkiUtils.issueAgentCertificate(
-                            caCertPath, caKeyPath, hostname.trim());
-            cmd.append("cat << 'EOF' > ./.grpc-auth/agent.crt\n")
-                    .append(agentCert.certPem())
+        if (agentCert != null) {
+            cmd.append("cat << 'EOF' > ")
+                    .append(shellQuote(stagingDir + "/agent.crt"))
+                    .append("\n")
+                    .append(agentCert)
                     .append("EOF\n");
-            cmd.append("cat << 'EOF' > ./.grpc-auth/agent.key\n")
-                    .append(agentCert.privateKeyPem())
-                    .append("EOF\n");
-            cmd.append("chmod 600 ./.grpc-auth/agent.key\n");
         }
 
-        cmd.append("cat << 'EOF' > ./.grpc-auth/grpc-auth.env\n");
+        cmd.append("cat << 'EOF' > ")
+                .append(shellQuote(stagingDir + "/grpc-auth.env"))
+                .append("\n");
         String bindAddress = resolveBindAddressFromHostsFile(hostname, java.nio.file.Path.of("/etc/hosts"));
         if (bindAddress != null) {
             cmd.append("export GRPC_ADDRESS=").append(shellQuote(bindAddress)).append("\n");
@@ -434,7 +480,9 @@ public class HostServiceImpl implements HostService {
                     .append("\n");
         }
         cmd.append("EOF\n");
-        cmd.append("chmod 600 ./.grpc-auth/grpc-auth.env");
+        cmd.append("chmod 600 ")
+                .append(shellQuote(stagingDir + "/grpc-auth.env"))
+                .append("\n");
         return cmd.toString();
     }
 
