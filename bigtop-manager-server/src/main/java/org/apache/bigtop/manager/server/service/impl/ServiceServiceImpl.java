@@ -21,6 +21,7 @@ package org.apache.bigtop.manager.server.service.impl;
 import org.apache.bigtop.manager.common.utils.JsonUtils;
 import org.apache.bigtop.manager.dao.po.ClusterPO;
 import org.apache.bigtop.manager.dao.po.ComponentPO;
+import org.apache.bigtop.manager.dao.po.HostPO;
 import org.apache.bigtop.manager.dao.po.ServiceConfigPO;
 import org.apache.bigtop.manager.dao.po.ServiceConfigSnapshotPO;
 import org.apache.bigtop.manager.dao.po.ServicePO;
@@ -28,11 +29,13 @@ import org.apache.bigtop.manager.dao.query.ComponentQuery;
 import org.apache.bigtop.manager.dao.query.ServiceQuery;
 import org.apache.bigtop.manager.dao.repository.ClusterDao;
 import org.apache.bigtop.manager.dao.repository.ComponentDao;
+import org.apache.bigtop.manager.dao.repository.HostDao;
 import org.apache.bigtop.manager.dao.repository.ServiceConfigDao;
 import org.apache.bigtop.manager.dao.repository.ServiceConfigSnapshotDao;
 import org.apache.bigtop.manager.dao.repository.ServiceDao;
 import org.apache.bigtop.manager.server.enums.ApiExceptionEnum;
 import org.apache.bigtop.manager.server.enums.HealthyStatusEnum;
+import org.apache.bigtop.manager.server.enums.HostAuthTypeEnum;
 import org.apache.bigtop.manager.server.exception.ApiException;
 import org.apache.bigtop.manager.server.model.converter.ComponentConverter;
 import org.apache.bigtop.manager.server.model.converter.ServiceConfigConverter;
@@ -50,10 +53,12 @@ import org.apache.bigtop.manager.server.model.vo.ServiceUserVO;
 import org.apache.bigtop.manager.server.model.vo.ServiceVO;
 import org.apache.bigtop.manager.server.service.ServiceService;
 import org.apache.bigtop.manager.server.utils.PageUtils;
+import org.apache.bigtop.manager.server.utils.RemoteSSHUtils;
 import org.apache.bigtop.manager.server.utils.StackConfigUtils;
 import org.apache.bigtop.manager.server.utils.StackUtils;
 
 import org.apache.commons.collections4.CollectionUtils;
+import org.apache.commons.lang3.StringUtils;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -88,6 +93,9 @@ public class ServiceServiceImpl implements ServiceService {
 
     @Resource
     private ComponentDao componentDao;
+
+    @Resource
+    private HostDao hostDao;
 
     @Override
     public PageVO<ServiceVO> list(ServiceQuery query) {
@@ -187,22 +195,82 @@ public class ServiceServiceImpl implements ServiceService {
             }
         }
 
-        // Delete all components first
-        componentDao.deleteByIds(
-                componentPOList.stream().map(ComponentPO::getId).toList());
+        // Delete all components first (skip empty deletes: deleteByIds with an empty
+        // collection produces an empty SQL statement and fails)
+        List<Long> componentIds = componentPOList.stream().map(ComponentPO::getId).toList();
+        if (CollectionUtils.isNotEmpty(componentIds)) {
+            componentDao.deleteByIds(componentIds);
+        }
 
         // Delete all service configurations
-        List<ServiceConfigPO> configPOList = serviceConfigDao.findByServiceId(id);
-        serviceConfigDao.deleteByIds(
-                configPOList.stream().map(ServiceConfigPO::getId).toList());
+        List<Long> configIds = serviceConfigDao.findByServiceId(id).stream()
+                .map(ServiceConfigPO::getId)
+                .toList();
+        if (CollectionUtils.isNotEmpty(configIds)) {
+            serviceConfigDao.deleteByIds(configIds);
+        }
 
         // Delete all service config snapshots
-        List<ServiceConfigSnapshotPO> snapshotPOList = serviceConfigSnapshotDao.findByServiceId(id);
-        serviceConfigSnapshotDao.deleteByIds(
-                snapshotPOList.stream().map(ServiceConfigSnapshotPO::getId).toList());
+        List<Long> snapshotIds = serviceConfigSnapshotDao.findByServiceId(id).stream()
+                .map(ServiceConfigSnapshotPO::getId)
+                .toList();
+        if (CollectionUtils.isNotEmpty(snapshotIds)) {
+            serviceConfigSnapshotDao.deleteByIds(snapshotIds);
+        }
 
         // Finally delete the service
-        return serviceDao.deleteById(id);
+        serviceDao.deleteById(id);
+
+        // Best-effort cleanup of installed files on hosts, so a later re-install
+        // starts from a clean state (service home + leftover tarball)
+        cleanupServiceFiles(servicePO, componentPOList);
+        return true;
+    }
+
+    private void cleanupServiceFiles(ServicePO servicePO, List<ComponentPO> componentPOList) {
+        String serviceName = servicePO.getName();
+        List<HostPO> hosts = componentPOList.stream()
+                .map(ComponentPO::getHostId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .map(hostDao::findById)
+                .filter(Objects::nonNull)
+                .toList();
+
+        for (HostPO host : hosts) {
+            String rootDir = "/opt";
+            if (host.getClusterId() != null) {
+                ClusterPO clusterPO = clusterDao.findById(host.getClusterId());
+                if (clusterPO != null && StringUtils.isNotBlank(clusterPO.getRootDir())) {
+                    rootDir = clusterPO.getRootDir();
+                }
+            }
+            String serviceHome = rootDir + "/services/" + serviceName;
+            // tarball name pattern is <name>-<version>.tar.<gz|xz>; remove any leftover
+            String command = "rm -rf " + serviceHome + " " + rootDir + "/services/" + serviceName + "-*.tar.*";
+            try {
+                execOnHost(host, command);
+            } catch (Exception e) {
+                log.warn("Failed to cleanup service files on host [{}], service [{}]", host.getHostname(), serviceName, e);
+            }
+        }
+    }
+
+    private void execOnHost(HostPO host, String command) throws Exception {
+        switch (HostAuthTypeEnum.fromCode(host.getAuthType())) {
+            case PASSWORD -> RemoteSSHUtils.executeCommand(
+                    host.getHostname(), host.getSshPort(), host.getSshUser(), host.getSshPassword(), command);
+            case KEY -> RemoteSSHUtils.executeCommand(
+                    host.getHostname(),
+                    host.getSshPort(),
+                    host.getSshUser(),
+                    host.getSshKeyFilename(),
+                    host.getSshKeyString(),
+                    host.getSshKeyPassword(),
+                    command);
+            case NO_AUTH -> RemoteSSHUtils.executeCommand(
+                    host.getHostname(), host.getSshPort(), host.getSshUser(), command);
+        }
     }
 
     @Override
