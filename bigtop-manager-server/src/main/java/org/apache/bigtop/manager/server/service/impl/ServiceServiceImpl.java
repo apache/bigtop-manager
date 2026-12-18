@@ -246,8 +246,10 @@ public class ServiceServiceImpl implements ServiceService {
                 }
             }
             String serviceHome = rootDir + "/services/" + serviceName;
-            // tarball name pattern is <name>-<version>.tar.<gz|xz>; remove any leftover
-            String command = "rm -rf " + serviceHome + " " + rootDir + "/services/" + serviceName + "-*.tar.*";
+            // Only remove the extracted service home; keep the downloaded tarball so a
+            // later re-install skips the download (FileDownloader validates its checksum
+            // before reuse and re-downloads automatically if it mismatches)
+            String command = "rm -rf " + serviceHome;
             try {
                 execOnHost(host, command);
             } catch (Exception e) {
