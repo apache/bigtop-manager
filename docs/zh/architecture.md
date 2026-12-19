@@ -66,3 +66,14 @@ graph LR
 | RUNNING           | Task 已下发 Agent | 监听超时阈值 |
 | SUCCESSFUL/FAILED | Agent 返回执行结果   | 更新组件状态 |
 | CANCELED          | 前置任务失败         | 取消后续任务 |
+
+## Server 与 Agent 通信
+
+Server 通过 gRPC 调用各 Agent，支持两种认证模式：
+
+| 模式 | 认证方式 |
+|---|---|
+| `jwt`（默认） | Server 校验 Agent 的 TLS 证书，Agent 校验每次请求携带的 JWT。 |
+| `mtls` | Server 与 Agent 互相校验 TLS 证书。 |
+
+配置项和证书准备方式见[部署文档](./deploy.md)。

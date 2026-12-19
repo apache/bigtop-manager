@@ -21,7 +21,7 @@
 set -e
 
 [ $# -lt 3 ] && {
-    info "Usage: $0 <dir_prefix> <repo_url> <grpc_port> [checksum_alg checksum_value]"
+    info "Usage: $0 <dir_prefix> <repo_url> <grpc_port> [checksum_alg checksum_value staging_dir]"
     exit 1
 }
 
@@ -53,6 +53,12 @@ REPO_URL="$2"
 GRPC_PORT="$3"
 CHECK_ALG="${4:-}"
 CHECK_VAL="${5:-}"
+STAGING_DIR="${6:-./.grpc-auth}"
+if [[ "$STAGING_DIR" != "./.grpc-auth" ]] \
+    && [[ ! "$STAGING_DIR" =~ ^\./\.grpc-auth-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; then
+    error "Invalid gRPC authentication staging directory"
+    exit 1
+fi
 
 TAR_FILE="${DIR_PREFIX}/bigtop-manager-agent.tar.gz"
 TARGET_DIR="${DIR_PREFIX}/bigtop-manager-agent"
@@ -109,12 +115,112 @@ handle_tar_file() {
     fi
 }
 
+is_agent_deployed() {
+    [ -s "${TARGET_DIR}/.deployed.sha256" ] \
+        && [ -x "${TARGET_DIR}/bin/agent.sh" ] \
+        && [ -s "${TARGET_DIR}/bin/env.sh" ] \
+        && [ -s "${TARGET_DIR}/conf/application.yml" ] \
+        && [ -s "${TARGET_DIR}/conf/logback-spring.xml" ] \
+        && compgen -G "${TARGET_DIR}/libs/bigtop-manager-agent-*.jar" > /dev/null \
+        && (cd "${TARGET_DIR}" && sha256sum -c --status .deployed.sha256)
+}
+
+generate_deploy_manifest() {
+    (cd "${TARGET_DIR}" && find bin libs -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "${TARGET_DIR}/.deployed.sha256.tmp"
+    mv -f "${TARGET_DIR}/.deployed.sha256.tmp" "${TARGET_DIR}/.deployed.sha256"
+}
+
 deploy_agent() {
-    [ -d "$TARGET_DIR" ] && return 0
+    if is_agent_deployed; then
+        info "Agent already deployed at ${TARGET_DIR}"
+        return 0
+    fi
     handle_tar_file
     sudo mkdir -p "${TARGET_DIR}"
     sudo chown -R ${USER}:${GROUP} "${TARGET_DIR}"
+    # Clean only immutable program dirs and manifest; preserve conf/certs and logs
+    rm -rf "${TARGET_DIR}/bin" "${TARGET_DIR}/libs" "${TARGET_DIR}/.deployed.sha256" "${TARGET_DIR}/.deployed.sha256.tmp"
     tar -zxf "${TAR_FILE}" -C "${TARGET_DIR}" --strip-components=1
+    generate_deploy_manifest
+    if ! is_agent_deployed; then
+        rm -f "${TARGET_DIR}/.deployed.sha256"
+        error "Deployed agent directory integrity check failed at ${TARGET_DIR}"
+        exit 1
+    fi
+}
+
+provision_grpc_auth() {
+    local staging_dir="$STAGING_DIR"
+    [ -d "$staging_dir" ] || return 0
+
+    mkdir -p "${TARGET_DIR}/conf/certs"
+    if [ -f "${staging_dir}/jwt-public.pem" ]; then
+        cp -f "${staging_dir}/jwt-public.pem" "${TARGET_DIR}/conf/certs/jwt-public.pem"
+        chmod 644 "${TARGET_DIR}/conf/certs/jwt-public.pem"
+    fi
+    if [ -f "${staging_dir}/ca.crt" ]; then
+        cp -f "${staging_dir}/ca.crt" "${TARGET_DIR}/conf/certs/ca.crt"
+        chmod 644 "${TARGET_DIR}/conf/certs/ca.crt"
+    fi
+    if [ -f "${staging_dir}/agent.crt" ]; then
+        cp -f "${staging_dir}/agent.crt" "${TARGET_DIR}/conf/certs/agent.crt"
+        chmod 644 "${TARGET_DIR}/conf/certs/agent.crt"
+    fi
+    if [ -f "${staging_dir}/agent.key" ]; then
+        (
+            umask 077
+            [ ! -e "${TARGET_DIR}/conf/certs/agent.key" ] || chmod 600 "${TARGET_DIR}/conf/certs/agent.key"
+            cp -f "${staging_dir}/agent.key" "${TARGET_DIR}/conf/certs/agent.key"
+            chmod 600 "${TARGET_DIR}/conf/certs/agent.key"
+        )
+    fi
+    if [ -f "${staging_dir}/grpc-auth.env" ]; then
+        cp -f "${staging_dir}/grpc-auth.env" "${TARGET_DIR}/conf/grpc-auth.env"
+        chmod 600 "${TARGET_DIR}/conf/grpc-auth.env"
+    fi
+    rm -rf "$staging_dir"
+}
+
+require_nonempty_file() {
+    local file_path="$1"
+    local label="$2"
+    if [ ! -s "$file_path" ]; then
+        error "Missing or empty required gRPC authentication file (${label}): ${file_path}"
+        return 1
+    fi
+}
+
+validate_grpc_auth() {
+    (
+        if [ -f "${TARGET_DIR}/conf/grpc-auth.env" ]; then
+            # shellcheck disable=SC1091
+            source "${TARGET_DIR}/conf/grpc-auth.env"
+        fi
+        local auth_mode="${GRPC_AUTH_MODE:-jwt}"
+        auth_mode=$(echo "$auth_mode" | tr '[:upper:]' '[:lower:]')
+        local certs_dir="${GRPC_CERTS_DIR:-${TARGET_DIR}/conf/certs}"
+        local jwt_pub="${GRPC_JWT_PUBLIC_KEY_PATH:-${certs_dir}/jwt-public.pem}"
+        local ca_crt="${GRPC_TLS_TRUST_CERT_COLLECTION_PATH:-${certs_dir}/ca.crt}"
+        local agent_crt="${GRPC_TLS_CERT_CHAIN_PATH:-${certs_dir}/agent.crt}"
+        local agent_key="${GRPC_TLS_PRIVATE_KEY_PATH:-${certs_dir}/agent.key}"
+
+        case "$auth_mode" in
+            jwt)
+                require_nonempty_file "$jwt_pub" "jwt-public.pem"
+                require_nonempty_file "$agent_crt" "agent.crt"
+                require_nonempty_file "$agent_key" "agent.key"
+                ;;
+            mtls)
+                require_nonempty_file "$ca_crt" "ca.crt"
+                require_nonempty_file "$agent_crt" "agent.crt"
+                require_nonempty_file "$agent_key" "agent.key"
+                ;;
+            *)
+                error "Unsupported GRPC_AUTH_MODE: ${auth_mode} (expected: jwt, mtls)"
+                exit 1
+                ;;
+        esac
+    )
 }
 
 start() {
@@ -123,7 +229,7 @@ start() {
     info "Prepare to start agent"
     if ! pgrep -f "${PROCESS_NAME}" > /dev/null; then
         info "Starting agent"
-        nohup ${TARGET_DIR}/bin/agent.sh start --debug > /dev/null 2>>setup-agent.log &
+        nohup ${TARGET_DIR}/bin/agent.sh start > /dev/null 2>>setup-agent.log &
         sleep 10
         if ! pgrep -f "${PROCESS_NAME}" > /dev/null; then
           error "Failed to start agent, please check the log"
@@ -148,4 +254,6 @@ info "CHECK_VAL: $CHECK_VAL"
 
 # Run deployment
 deploy_agent
+provision_grpc_auth
+validate_grpc_auth
 start

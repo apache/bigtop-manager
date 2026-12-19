@@ -24,6 +24,7 @@ import org.apache.bigtop.manager.common.shell.ShellResult;
 import org.apache.bigtop.manager.common.utils.CaseUtils;
 import org.apache.bigtop.manager.common.utils.Environments;
 import org.apache.bigtop.manager.grpc.payload.ComponentCommandPayload;
+import org.apache.bigtop.manager.stack.core.annotations.CustomCommand;
 import org.apache.bigtop.manager.stack.core.exception.StackException;
 import org.apache.bigtop.manager.stack.core.spi.PrioritySPIFactory;
 import org.apache.bigtop.manager.stack.core.spi.hook.Hook;
@@ -34,9 +35,13 @@ import lombok.extern.slf4j.Slf4j;
 
 import java.lang.reflect.Method;
 import java.util.Map;
+import java.util.Set;
 
 @Slf4j
 public class StackExecutor {
+
+    private static final Set<String> STANDARD_SCRIPT_METHODS =
+            Set.of("add", "configure", "init", "start", "prepare", "stop", "restart", "status", "check");
 
     private static final Map<String, Script> SCRIPT_MAP = new PrioritySPIFactory<>(Script.class).getSPIMap();
 
@@ -52,6 +57,30 @@ public class StackExecutor {
         }
 
         return script;
+    }
+
+    static Method resolveCommandMethod(Script script, ComponentCommandPayload payload) throws NoSuchMethodException {
+        boolean isCustom = Command.CUSTOM.getCode().equalsIgnoreCase(payload.getCommand());
+        String command = isCustom ? payload.getCustomCommand() : payload.getCommand();
+        if (command == null || command.isBlank()) {
+            throw new StackException("Command cannot be blank");
+        }
+
+        String methodName = CaseUtils.toCamelCase(command, CaseUtils.SEPARATOR_UNDERSCORE, false);
+        if (!isCustom && !STANDARD_SCRIPT_METHODS.contains(methodName)) {
+            throw new StackException("Unsupported command: {0}", command);
+        }
+
+        Method method = script.getClass().getMethod(methodName, Params.class);
+        if (!ShellResult.class.isAssignableFrom(method.getReturnType())) {
+            throw new StackException("Invalid script method return type: {0}", methodName);
+        }
+
+        if (isCustom && !method.isAnnotationPresent(CustomCommand.class)) {
+            throw new StackException("Custom command is not allowed: {0}", command);
+        }
+
+        return method;
     }
 
     private static void runBeforeHook(String command, Params params) {
@@ -70,13 +99,11 @@ public class StackExecutor {
 
     public static ShellResult execute(ComponentCommandPayload payload) {
         try {
-            String command = payload.getCommand().equalsIgnoreCase(Command.CUSTOM.getCode())
+            String command = Command.CUSTOM.getCode().equalsIgnoreCase(payload.getCommand())
                     ? payload.getCustomCommand()
                     : payload.getCommand();
             Script script = getCommandScript(payload);
-
-            String methodName = CaseUtils.toCamelCase(command, CaseUtils.SEPARATOR_UNDERSCORE, false);
-            Method method = script.getClass().getMethod(methodName, Params.class);
+            Method method = resolveCommandMethod(script, payload);
 
             Params params = PARAMS_MAP
                     .get(payload.getServiceName())

@@ -19,6 +19,7 @@
 package org.apache.bigtop.manager.stack.core.utils.linux;
 
 import org.apache.bigtop.manager.common.shell.ShellResult;
+import org.apache.bigtop.manager.stack.core.exception.StackException;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -31,6 +32,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -179,6 +181,9 @@ public class LinuxAccountUtilsTest {
         String user = "testUser";
 
         // Mock sudoExecCmd to simulate successful user existence check
+        mockStatic
+                .when(() -> LinuxAccountUtils.validateAccountName(anyString(), anyString()))
+                .thenCallRealMethod();
         mockStatic.when(() -> LinuxAccountUtils.isUserExists(user)).thenCallRealMethod();
         mockStatic.when(() -> LinuxAccountUtils.sudoExecCmd(anyList())).thenReturn(new ShellResult(0, "", ""));
 
@@ -195,9 +200,7 @@ public class LinuxAccountUtilsTest {
         // Get the captured arguments and perform assertions
         List<String> builderParameters = captor.getValue();
         assertNotNull(builderParameters);
-        assertTrue(builderParameters.contains("sh"));
-        assertTrue(builderParameters.contains("-c"));
-        assertTrue(builderParameters.get(2).contains("grep"));
+        assertEquals(List.of("id", "-u", user), builderParameters);
     }
 
     @Test
@@ -205,6 +208,9 @@ public class LinuxAccountUtilsTest {
         String group = "testGroup";
 
         // Mock sudoExecCmd to simulate successful group existence check
+        mockStatic
+                .when(() -> LinuxAccountUtils.validateAccountName(anyString(), anyString()))
+                .thenCallRealMethod();
         mockStatic.when(() -> LinuxAccountUtils.isGroupExists(group)).thenCallRealMethod();
         mockStatic.when(() -> LinuxAccountUtils.sudoExecCmd(anyList())).thenReturn(new ShellResult(0, "", ""));
 
@@ -221,8 +227,20 @@ public class LinuxAccountUtilsTest {
         // Get the captured arguments and perform assertions
         List<String> builderParameters = captor.getValue();
         assertNotNull(builderParameters);
-        assertTrue(builderParameters.contains("sh"));
-        assertTrue(builderParameters.contains("-c"));
-        assertTrue(builderParameters.get(2).contains("grep"));
+        assertEquals(List.of("getent", "group", group), builderParameters);
+    }
+
+    @Test
+    public void testRejectsCommandInjectionInAccountNames() {
+        mockStatic
+                .when(() -> LinuxAccountUtils.validateAccountName(anyString(), anyString()))
+                .thenCallRealMethod();
+        mockStatic.when(() -> LinuxAccountUtils.isUserExists(anyString())).thenCallRealMethod();
+        mockStatic.when(() -> LinuxAccountUtils.isGroupExists(anyString())).thenCallRealMethod();
+
+        assertThrows(StackException.class, () -> LinuxAccountUtils.isUserExists("root; id"));
+        assertThrows(StackException.class, () -> LinuxAccountUtils.isUserExists("$(whoami)"));
+        assertThrows(StackException.class, () -> LinuxAccountUtils.isGroupExists("wheel | cat /etc/shadow"));
+        assertThrows(StackException.class, () -> LinuxAccountUtils.isGroupExists("-invalid"));
     }
 }

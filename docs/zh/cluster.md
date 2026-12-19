@@ -42,6 +42,8 @@
 #### 安装依赖
 主机信息输入完成后，在进入下一步之前，用户需要安装依赖，即在对应的主机上安装 Agent 应用
 
+通过 SSH 安装 Agent 时，安装流程会配置与 Server 一致的 gRPC 认证模式。如使用自备的 Agent 证书，请在安装前将 `agent.crt` 和 `agent.key` 放到各主机的 `<Agent Path>/bigtop-manager-agent/conf/certs/` 目录。详见[部署文档](./deploy.md)。
+
 ![Dependency](https://github.com/user-attachments/assets/0dedfbb3-dfbb-4d06-8a9c-d0e0366a1f50)
 
 且只有所有主机均安装成功时用户才可进入下一步，否则需要修复错误或者移除安装失败的主机

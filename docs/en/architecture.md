@@ -65,4 +65,15 @@ graph LR
 | PENDING           | Task created but not scheduled         | Wait for invocation           |
 | RUNNING           | Task has been issued to the Agent      | Monitor the timeout threshold |
 | SUCCESSFUL/FAILED | The Agent returns the execution result | Update component status       |
-| CANCELED          | The preceding task fails               | Cancel subsequent tasks       | 
+| CANCELED          | The preceding task fails               | Cancel subsequent tasks       |
+
+## Server-to-Agent Communication
+
+The Server calls each Agent over gRPC using one of two authentication modes:
+
+| Mode | How the connection is authenticated |
+|---|---|
+| `jwt` (default) | The Server verifies the Agent's TLS certificate. The Agent verifies the JWT attached to each request. |
+| `mtls` | The Server and Agent verify each other's TLS certificates. |
+
+See the [deployment guide](./deploy.md) for configuration and certificate setup.

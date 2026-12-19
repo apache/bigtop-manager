@@ -70,12 +70,21 @@ pagehelper:
   support-methods-arguments: true
 
 bigtop-manager:
-  security:
+  auth:
     jwt:
-      # IMPORTANT: Set a strong, random secret in production (e.g. via env var BIGTOP_MANAGER_JWT_SECRET)
+      # Set a strong, random secret in production (e.g. via BIGTOP_MANAGER_JWT_SECRET).
       secret: ${BIGTOP_MANAGER_JWT_SECRET:}
       issuer: bigtop-manager
       audience: bigtop-manager
       expiration-days: 7
       # Dev-only compatibility switch. Keep false in production.
       allow-default-secret: false
+
+grpc:
+  auth:
+    # Supported modes: jwt (JWT + TLS, default) | mtls (Mutual TLS)
+    mode: ${GRPC_AUTH_MODE:jwt}
+    # Convention directory containing jwt-private.pem, jwt-public.pem, ca.crt, ca.key, server-client.{crt,key}
+    certs-dir: ${GRPC_CERTS_DIR:conf/certs}
+    # Initialize gRPC credentials on startup.
+    auto-generate-certs: ${GRPC_AUTO_GENERATE_CERTS:true}

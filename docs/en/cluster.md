@@ -44,6 +44,8 @@ When adding a host, the following information needs to be filled in:
 #### Install Dependencies
 After entering the host information and before proceeding to the next step, users need to install dependencies, i.e., install the agent application on the corresponding host.
 
+SSH installation configures the Agent to use the Server's gRPC authentication mode. If you supply your own Agent certificates, place `agent.crt` and `agent.key` in `<Agent Path>/bigtop-manager-agent/conf/certs/` on each host before installation. See the [deployment guide](./deploy.md).
+
 ![Dependency](https://github.com/user-attachments/assets/0dedfbb3-dfbb-4d06-8a9c-d0e0366a1f50)
 
 Users can only proceed to the next step if all hosts are installed successfully. Otherwise, they need to fix the errors or remove the hosts where installation failed.

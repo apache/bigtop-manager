@@ -36,10 +36,13 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 @Slf4j
 public class LinuxAccountUtils {
+
+    private static final Pattern VALID_ACCOUNT_NAME = Pattern.compile("^[a-zA-Z_][a-zA-Z0-9_.-]{0,31}\\$?$");
 
     private static final String GROUPADD = "/usr/sbin/groupadd";
     private static final String GROUPDEL = "/usr/sbin/groupdel";
@@ -246,6 +249,13 @@ public class LinuxAccountUtils {
         }
     }
 
+    static void validateAccountName(String name, String label) {
+        Objects.requireNonNull(name);
+        if (!VALID_ACCOUNT_NAME.matcher(name).matches()) {
+            throw new StackException("Invalid {0}: {1}", label, name);
+        }
+    }
+
     /**
      * Check if exists group
      *
@@ -253,13 +263,12 @@ public class LinuxAccountUtils {
      * @return
      */
     public static boolean isGroupExists(String group) {
-        Objects.requireNonNull(group);
+        validateAccountName(group, "group name");
 
         List<String> builderParameters = new ArrayList<>();
-
-        builderParameters.add("sh");
-        builderParameters.add("-c");
-        builderParameters.add("awk -F':' '{print $1}' /etc/group | grep  " + group);
+        builderParameters.add("getent");
+        builderParameters.add("group");
+        builderParameters.add(group);
 
         try {
             ShellResult output = sudoExecCmd(builderParameters);
@@ -275,13 +284,12 @@ public class LinuxAccountUtils {
      * @param user User Name
      */
     public static boolean isUserExists(String user) {
-        Objects.requireNonNull(user);
+        validateAccountName(user, "user name");
 
         List<String> builderParameters = new ArrayList<>();
-
-        builderParameters.add("sh");
-        builderParameters.add("-c");
-        builderParameters.add("awk -F':' '{print $1}' /etc/passwd | grep  " + user);
+        builderParameters.add("id");
+        builderParameters.add("-u");
+        builderParameters.add(user);
 
         try {
             ShellResult output = sudoExecCmd(builderParameters);
