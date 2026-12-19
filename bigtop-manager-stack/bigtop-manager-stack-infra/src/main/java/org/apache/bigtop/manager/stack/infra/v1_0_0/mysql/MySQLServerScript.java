@@ -29,6 +29,7 @@ import org.apache.bigtop.manager.stack.core.utils.linux.LinuxOSUtils;
 import com.google.auto.service.AutoService;
 import lombok.extern.slf4j.Slf4j;
 
+import java.io.File;
 import java.io.IOException;
 import java.text.MessageFormat;
 import java.util.Properties;
@@ -57,6 +58,19 @@ public class MySQLServerScript extends AbstractServerScript {
         String user = params.user();
         String binDir = params.serviceHome() + "/bin";
         String confPath = params.serviceHome() + "/my.cnf";
+        String dataDir = params.serviceHome() + "/data";
+
+        // init is not re-runnable: mysqld --initialize aborts when the datadir is
+        // non-empty. Skip if already initialized so a re-install of the service works.
+        File dataDirFile = new File(dataDir);
+        if (dataDirFile.isDirectory()) {
+            File[] files = dataDirFile.listFiles();
+            if (files != null && files.length > 0) {
+                log.info("MySQL datadir [{}] is not empty, skip initialization", dataDir);
+                return ShellResult.success();
+            }
+        }
+
         runCommand(binDir + "/mysqld --defaults-file=" + confPath + " --initialize-insecure", user);
         return ShellResult.success();
     }
@@ -96,14 +110,27 @@ public class MySQLServerScript extends AbstractServerScript {
         String binDir = params.serviceHome() + "/bin";
         String confPath = params.serviceHome() + "/my.cnf";
         String password = mysqlParams.getRootPassword();
+
+        // If root already uses the configured password (e.g. re-install over an
+        // existing datadir), the password-less ALTER below would fail with access denied
+        try {
+            ShellResult ping = LinuxOSUtils.sudoExecCmd(
+                    binDir + "/mysql --defaults-file=" + confPath + " -u root -p'" + password
+                            + "' -e 'SELECT 1'",
+                    user);
+            if (ping.getExitCode() != MessageConstants.SUCCESS_CODE) {
+                runCommand(
+                        MessageFormat.format(
+                                "{0}/mysql --defaults-file={1} -u root -e \"ALTER USER ''root''@''localhost'' IDENTIFIED BY ''{2}'';\"",
+                                binDir, confPath, password),
+                        user);
+            }
+        } catch (IOException e) {
+            throw new StackException(e);
+        }
         runCommand(
                 MessageFormat.format(
-                        "{0}/mysql --defaults-file={1} -u root -e \"ALTER USER 'root'@'localhost' IDENTIFIED BY ''{2}'';\"",
-                        binDir, confPath, password),
-                user);
-        runCommand(
-                MessageFormat.format(
-                        "{0}/mysql --defaults-file={1} -u root -p''{2}'' -e \"CREATE USER ''root''@''%'' IDENTIFIED BY ''{2}'';\"",
+                        "{0}/mysql --defaults-file={1} -u root -p''{2}'' -e \"CREATE USER IF NOT EXISTS ''root''@''%'' IDENTIFIED BY ''{2}'';\"",
                         binDir, confPath, password),
                 user);
         runCommand(
