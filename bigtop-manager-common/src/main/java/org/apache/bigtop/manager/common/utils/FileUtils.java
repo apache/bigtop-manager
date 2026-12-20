@@ -26,8 +26,12 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 
 @Slf4j
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
@@ -69,6 +73,35 @@ public class FileUtils {
             byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
             outputStream.write(bytes);
         } catch (Exception e) {
+            log.error(e.getMessage(), e);
+            throw new RuntimeException(e);
+        }
+    }
+
+    /**
+     * Resolve and create a subdirectory safely confined within {@code baseDir}.
+     *
+     * @param baseDir parent base directory
+     * @param subDir  relative subdirectory path under {@code baseDir}
+     * @return normalized absolute path string of the ensured subdirectory
+     * @throws IllegalArgumentException if arguments are blank or {@code subDir} escapes {@code baseDir}
+     */
+    public static String ensureSubDir(String baseDir, String subDir) {
+        if (baseDir == null || baseDir.isBlank()) {
+            throw new IllegalArgumentException("Base directory must not be blank");
+        }
+        if (subDir == null || subDir.isBlank()) {
+            throw new IllegalArgumentException("Subdirectory must not be blank");
+        }
+        Path basePath = Paths.get(baseDir).toAbsolutePath().normalize();
+        Path subPath = basePath.resolve(subDir).normalize();
+        if (!subPath.startsWith(basePath) || subPath.equals(basePath)) {
+            throw new IllegalArgumentException("Invalid subdirectory path: " + subDir);
+        }
+        try {
+            Files.createDirectories(subPath);
+            return subPath.toString();
+        } catch (IOException e) {
             log.error(e.getMessage(), e);
             throw new RuntimeException(e);
         }

@@ -26,6 +26,7 @@ import org.apache.bigtop.manager.grpc.pojo.PackageInfo;
 import org.apache.bigtop.manager.grpc.pojo.PackageSpecificInfo;
 import org.apache.bigtop.manager.grpc.pojo.RepoInfo;
 import org.apache.bigtop.manager.grpc.pojo.TemplateInfo;
+import org.apache.bigtop.manager.stack.core.exception.StackException;
 import org.apache.bigtop.manager.stack.core.utils.LocalSettings;
 
 import org.junit.jupiter.api.AfterEach;
@@ -40,6 +41,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mockStatic;
 
@@ -195,6 +197,17 @@ public class BaseParamsTest {
     public void testServiceHome() {
         String serviceHome = mockBaseParams.serviceHome();
         assertEquals("/mockRoot/services/mockService", serviceHome);
+    }
+
+    @Test
+    public void testInvalidRootDirRejected() {
+        String[] invalidRoots = {null, "", "relative/path", "/opt/../etc", "/opt; id", "/opt$(whoami)"};
+        for (String invalidRoot : invalidRoots) {
+            clusterInfo.setRootDir(invalidRoot);
+            assertThrows(StackException.class, () -> mockBaseParams.javaHome());
+            assertThrows(StackException.class, () -> mockBaseParams.stackHome());
+            assertThrows(StackException.class, () -> mockBaseParams.serviceHome());
+        }
     }
 
     private static class MockBaseParams extends BaseParams {

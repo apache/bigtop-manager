@@ -30,13 +30,18 @@ import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
 import io.grpc.stub.StreamObserver;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
@@ -74,7 +79,7 @@ public class JobCacheServiceGrpcImplTest {
             mockedStatic.when(ProjectPathUtils::getAgentCachePath).thenReturn(cacheDirPath.toString());
 
             // Construct JobCacheRequest
-            String payloadJson = "{\"configurations\": {\"configKey\": {\"subKey\": \"subValue\"}}}";
+            String payloadJson = "{\"clusterId\": 1, \"configurations\": {\"configKey\": {\"subKey\": \"subValue\"}}}";
             JobCacheRequest request = JobCacheRequest.newBuilder()
                     .setJobId(123L)
                     .setPayload(payloadJson)
@@ -102,7 +107,8 @@ public class JobCacheServiceGrpcImplTest {
                         .thenThrow(new RuntimeException("Directory creation failed"));
 
                 // Construct JobCacheRequest
-                String payloadJson = "{\"configurations\": {\"configKey\": {\"subKey\": \"subValue\"}}}";
+                String payloadJson =
+                        "{\"clusterId\": 1, \"configurations\": {\"configKey\": {\"subKey\": \"subValue\"}}}";
                 JobCacheRequest request = JobCacheRequest.newBuilder()
                         .setJobId(123L)
                         .setPayload(payloadJson)
@@ -114,6 +120,65 @@ public class JobCacheServiceGrpcImplTest {
                 // Verify that onError was called with the expected exception
                 verify(responseObserver).onError(any(RuntimeException.class));
             }
+        }
+    }
+
+    @Test
+    public void testSaveRejectsMaliciousRootDir() {
+        try (MockedStatic<ProjectPathUtils> mockedStatic = mockStatic(ProjectPathUtils.class)) {
+            mockedStatic.when(ProjectPathUtils::getAgentCachePath).thenReturn(cacheDirPath.toString());
+
+            String payloadJson =
+                    "{\"clusterId\": 1, \"clusterInfo\": {\"rootDir\": \"/opt; id > /tmp/pwned\", \"userGroup\": \"bigtop\"}}";
+            JobCacheRequest request = JobCacheRequest.newBuilder()
+                    .setJobId(124L)
+                    .setPayload(payloadJson)
+                    .build();
+
+            jobCacheServiceGrpcImpl.save(request, responseObserver);
+
+            org.mockito.ArgumentCaptor<Throwable> captor = org.mockito.ArgumentCaptor.forClass(Throwable.class);
+            verify(responseObserver).onError(captor.capture());
+            verify(responseObserver, never()).onNext(any(JobCacheReply.class));
+            assertEquals(
+                    Status.Code.INVALID_ARGUMENT,
+                    ((StatusRuntimeException) captor.getValue()).getStatus().getCode());
+            assertFalse(Files.exists(cacheDirPath.resolve("1")));
+        }
+    }
+
+    @Test
+    public void testSaveRejectsPathTraversalRootDirAndInvalidGroupAndRepo() {
+        try (MockedStatic<ProjectPathUtils> mockedStatic = mockStatic(ProjectPathUtils.class)) {
+            mockedStatic.when(ProjectPathUtils::getAgentCachePath).thenReturn(cacheDirPath.toString());
+
+            String[] invalidPayloads = {
+                "{\"configurations\": {}}",
+                "{\"clusterId\": 2, \"currentClusterId\": -1}",
+                "{\"clusterId\": 2, \"clusterInfo\": {\"rootDir\": \"/opt/../etc\"}}",
+                "{\"clusterId\": 2, \"clusterInfo\": {\"rootDir\": \"/opt\", \"userGroup\": \"bigtop;id\"}}",
+                "{\"clusterId\": 2, \"userInfo\": {\"hdfs\": \"hdfs;id\"}}",
+                "{\"clusterId\": 2, \"repoInfo\": [{\"baseUrl\": \"file:///etc/passwd\"}]}"
+            };
+
+            for (String payloadJson : invalidPayloads) {
+                @SuppressWarnings("unchecked")
+                StreamObserver<JobCacheReply> observer = org.mockito.Mockito.mock(StreamObserver.class);
+                JobCacheRequest request = JobCacheRequest.newBuilder()
+                        .setJobId(125L)
+                        .setPayload(payloadJson)
+                        .build();
+
+                jobCacheServiceGrpcImpl.save(request, observer);
+
+                org.mockito.ArgumentCaptor<Throwable> captor = org.mockito.ArgumentCaptor.forClass(Throwable.class);
+                verify(observer).onError(captor.capture());
+                verify(observer, never()).onNext(any(JobCacheReply.class));
+                assertEquals(
+                        Status.Code.INVALID_ARGUMENT,
+                        ((StatusRuntimeException) captor.getValue()).getStatus().getCode());
+            }
+            assertFalse(Files.exists(cacheDirPath.resolve("2")));
         }
     }
 }

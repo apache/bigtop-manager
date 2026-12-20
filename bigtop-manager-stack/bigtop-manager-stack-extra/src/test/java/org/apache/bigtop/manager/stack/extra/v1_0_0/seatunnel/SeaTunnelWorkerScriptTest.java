@@ -18,12 +18,23 @@
  */
 package org.apache.bigtop.manager.stack.extra.v1_0_0.seatunnel;
 
+import org.apache.bigtop.manager.common.shell.ShellExecutor;
+import org.apache.bigtop.manager.common.shell.ShellResult;
 import org.apache.bigtop.manager.stack.core.spi.param.Params;
+import org.apache.bigtop.manager.stack.core.utils.linux.LinuxOSUtils;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
+
+import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.when;
 
 public class SeaTunnelWorkerScriptTest {
 
@@ -62,5 +73,36 @@ public class SeaTunnelWorkerScriptTest {
     public void testStatusParamsNull() {
         Params params = null;
         assertThrows(NullPointerException.class, () -> seaTunnelWorkerScript.status(params));
+    }
+
+    @Test
+    public void testStatusAndStopAvoidShellInvocation() {
+        SeaTunnelParams params = mock(SeaTunnelParams.class);
+        when(params.serviceHome()).thenReturn("/opt/services/seatunnel");
+        when(params.user()).thenReturn("seatunnel");
+
+        String psOutput = "  1234 java -cp /opt/services/seatunnel/lib/* org.apache.seatunnel.Master -r master\n"
+                + "  5678 java -cp /opt/services/seatunnel/lib/* org.apache.seatunnel.Worker -r worker\n";
+
+        try (MockedStatic<ShellExecutor> shellMock = mockStatic(ShellExecutor.class);
+                MockedStatic<LinuxOSUtils> osMock = mockStatic(LinuxOSUtils.class)) {
+            osMock.when(() -> LinuxOSUtils.getTenant("seatunnel")).thenReturn("seatunnel");
+            shellMock
+                    .when(() -> ShellExecutor.execCommand(Arrays.asList("ps", "-eww", "-o", "pid=,args=")))
+                    .thenReturn(new ShellResult(0, psOutput, ""));
+            shellMock
+                    .when(() ->
+                            ShellExecutor.execCommand(Arrays.asList("sudo", "-u", "seatunnel", "kill", "-9", "5678")))
+                    .thenReturn(ShellResult.success());
+
+            assertEquals(0, seaTunnelWorkerScript.status(params).getExitCode());
+            assertEquals(0, seaTunnelWorkerScript.stop(params).getExitCode());
+
+            shellMock.verify(
+                    () -> ShellExecutor.execCommand(Arrays.asList("ps", "-eww", "-o", "pid=,args=")), times(2));
+            shellMock.verify(
+                    () -> ShellExecutor.execCommand(Arrays.asList("sudo", "-u", "seatunnel", "kill", "-9", "5678")));
+            shellMock.verify(() -> ShellExecutor.execCommand(anyList()), times(3));
+        }
     }
 }

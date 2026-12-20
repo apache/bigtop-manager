@@ -21,11 +21,14 @@ package org.apache.bigtop.manager.common.utils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -98,5 +101,35 @@ class FileUtilsTest {
         }
         String result = FileUtils.readFile2Str(testFile);
         assertEquals("测试文件内容", result);
+    }
+
+    @Test
+    void ensureSubDirCreatesConfinedDirectory(@TempDir Path tempDir) {
+        String subDir = FileUtils.ensureSubDir(tempDir.toString(), "1");
+        Path expected = tempDir.resolve("1").toAbsolutePath().normalize();
+        assertEquals(expected.toString(), subDir);
+        assertTrue(Files.isDirectory(expected));
+        // Idempotent when directory already exists
+        assertEquals(expected.toString(), FileUtils.ensureSubDir(tempDir.toString(), "1"));
+    }
+
+    @Test
+    void ensureSubDirFailsWhenTargetIsRegularFile(@TempDir Path tempDir) throws IOException {
+        Files.writeString(tempDir.resolve("file"), "data");
+        assertThrows(RuntimeException.class, () -> FileUtils.ensureSubDir(tempDir.toString(), "file"));
+    }
+
+    @Test
+    void ensureSubDirRejectsInvalidOrEscapingPaths(@TempDir Path tempDir) {
+        String baseDir = tempDir.toString();
+        assertThrows(IllegalArgumentException.class, () -> FileUtils.ensureSubDir(null, "1"));
+        assertThrows(IllegalArgumentException.class, () -> FileUtils.ensureSubDir(" ", "1"));
+        assertThrows(IllegalArgumentException.class, () -> FileUtils.ensureSubDir(baseDir, null));
+        assertThrows(IllegalArgumentException.class, () -> FileUtils.ensureSubDir(baseDir, " "));
+        assertThrows(IllegalArgumentException.class, () -> FileUtils.ensureSubDir(baseDir, "."));
+        assertThrows(IllegalArgumentException.class, () -> FileUtils.ensureSubDir(baseDir, "../escape"));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> FileUtils.ensureSubDir(baseDir, tempDir.getRoot().toString()));
     }
 }
