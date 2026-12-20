@@ -35,6 +35,21 @@
     }
   ])
 
+  const rules = computed(() => ({
+    newAddress: [
+      {
+        required: true,
+        message: t('common.enter_error') + t('component.new_base_url').toLowerCase(),
+        trigger: 'blur'
+      },
+      {
+        pattern: /^https?:\/\/\S+$/,
+        message: t('component.base_url_invalid'),
+        trigger: ['change', 'blur']
+      }
+    ]
+  }))
+
   const onSubmit = async () => {
     try {
       const validate = await formRef.value?.validate()
@@ -65,7 +80,7 @@
     @ok="onSubmit"
     @cancel="toggleVisible(false)"
   >
-    <form-builder ref="formRef" v-model="formValue" :form-items="formItems" />
+    <form-builder ref="formRef" v-model="formValue" :form-items="formItems" :rules="rules" />
   </a-modal>
 </template>
 

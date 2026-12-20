@@ -18,9 +18,15 @@
  */
 package org.apache.bigtop.manager.server.model.req;
 
+import org.apache.bigtop.manager.common.utils.NetUtils;
+
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+
+import jakarta.validation.constraints.AssertTrue;
 
 @Data
 @AllArgsConstructor
@@ -30,4 +36,11 @@ public class RepoReq {
     private Integer id;
 
     private String baseUrl;
+
+    @JsonIgnore
+    @Schema(hidden = true)
+    @AssertTrue(message = "Repository baseUrl must be a valid http/https URL")
+    public boolean isBaseUrlValid() {
+        return baseUrl == null || baseUrl.isBlank() || NetUtils.isValidHttpUrl(baseUrl);
+    }
 }

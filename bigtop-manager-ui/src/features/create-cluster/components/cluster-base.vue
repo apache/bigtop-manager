@@ -40,9 +40,37 @@
     {
       title: computed(() => t('cluster.cluster_config')),
       formValue: pick<ClusterCommandReq, ClusterCommandReqKey>(props.stepData, ['rootDir', 'userGroup']),
-      formItems: computed(() => clusterConfigFormItems.value)
+      formItems: computed(() => clusterConfigFormItems.value),
+      rules: computed(() => clusterConfigRules.value)
     }
   ])
+
+  const clusterConfigRules = computed(() => ({
+    rootDir: [
+      {
+        required: true,
+        message: t('common.enter_error') + t('cluster.root_dir').toLowerCase(),
+        trigger: 'blur'
+      },
+      {
+        pattern: /^\/[\w.-]+(?:\/[\w.-]+)*\/?$/,
+        message: t('cluster.root_dir_invalid'),
+        trigger: ['change', 'blur']
+      }
+    ],
+    userGroup: [
+      {
+        required: true,
+        message: t('common.enter_error') + t('cluster.user_group').toLowerCase(),
+        trigger: 'blur'
+      },
+      {
+        pattern: /^[a-zA-Z_][\w.-]{0,31}$/,
+        message: t('cluster.user_group_invalid'),
+        trigger: ['change', 'blur']
+      }
+    ]
+  }))
 
   const baseInfoFormItems = computed((): FormItem[] => [
     {
@@ -141,6 +169,7 @@
           "
           v-model="collapse.formValue"
           :form-items="collapse.formItems"
+          :rules="collapse.rules"
           :span="14"
         />
       </a-collapse-panel>

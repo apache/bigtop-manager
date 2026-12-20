@@ -22,6 +22,7 @@
   import UpdateAddress from './components/update-address.vue'
 
   import { type FormInstance, message, type TableColumnType } from 'ant-design-vue'
+  import type { Rule } from 'ant-design-vue/es/form'
   import type { RepoVO } from '@/api/repo/types'
 
   const { t } = useI18n()
@@ -110,10 +111,25 @@
     Object.assign(form, { serviceList: [], dependencyList: [] })
   }
 
+  const HTTP_URL_PATTERN = /^https?:\/\/\S+$/
+
+  const baseUrlRules = computed<Rule[]>(() => [
+    {
+      required: true,
+      message: t('common.enter_error', [`${t('component.base_url')}`.toLowerCase()]),
+      trigger: ['change', 'blur']
+    },
+    {
+      pattern: HTTP_URL_PATTERN,
+      message: t('component.base_url_invalid'),
+      trigger: ['change', 'blur']
+    }
+  ])
+
   const checkAllRules = async () => {
     const errorMap = list.value.reduce(
       (pre, val) => {
-        if (val.baseUrl === '') {
+        if (!val.baseUrl || !HTTP_URL_PATTERN.test(val.baseUrl)) {
           if (!pre[val.type]) {
             pre[val.type] = []
           }
@@ -196,18 +212,7 @@
         >
           <template #bodyCell="{ index, column, record }">
             <template v-if="column.key == 'baseUrl'">
-              <a-form-item
-                label=" "
-                :colon="false"
-                :name="[`serviceList`, index, 'baseUrl']"
-                :rules="[
-                  {
-                    required: true,
-                    message: t('common.enter_error', [`${t('component.base_url')}`.toLowerCase()]),
-                    trigger: ['change', 'blur']
-                  }
-                ]"
-              >
+              <a-form-item label=" " :colon="false" :name="[`serviceList`, index, 'baseUrl']" :rules="baseUrlRules">
                 <a-input v-model:value="record[column.key]" />
               </a-form-item>
             </template>
@@ -226,12 +231,7 @@
         >
           <template #bodyCell="{ index, column, record }">
             <template v-if="column.key == 'baseUrl'">
-              <a-form-item
-                label=" "
-                :colon="false"
-                :name="[`dependencyList`, index, 'baseUrl']"
-                :rules="[{ required: true, message: t('common.enter_error'), trigger: ['change', 'blur'] }]"
-              >
+              <a-form-item label=" " :colon="false" :name="[`dependencyList`, index, 'baseUrl']" :rules="baseUrlRules">
                 <a-input v-model:value="record[column.key]" />
               </a-form-item>
             </template>
