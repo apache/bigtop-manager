@@ -31,24 +31,32 @@ import com.auth0.jwt.interfaces.DecodedJWT;
 import java.util.Calendar;
 import java.util.Date;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class JWTUtilsTest {
 
-    private static JWTUtils newJwtUtilsWithDevSecretAllowed() {
+    private static final String TEST_SECRET = "unit-test-jwt-secret-0123456789abcdef";
+
+    private static JWTUtils newJwtUtilsWithSecret(String secret) {
         JwtProperties props = new JwtProperties();
-        props.setAllowDefaultSecret(true);
+        props.setSecret(secret);
         props.setIssuer("bigtop-manager");
         props.setAudience("bigtop-manager");
         props.setExpirationDays(7);
         return new JWTUtils(props);
     }
 
+    private static JWTUtils newJwtUtilsWithConfiguredSecret() {
+        return newJwtUtilsWithSecret(TEST_SECRET);
+    }
+
     @Test
     public void testGenerateTokenNormal() {
-        JWTUtils jwtUtils = newJwtUtilsWithDevSecretAllowed();
+        JWTUtils jwtUtils = newJwtUtilsWithConfiguredSecret();
 
         Long id = 1L;
         String username = "testUser";
@@ -65,7 +73,7 @@ public class JWTUtilsTest {
 
     @Test
     public void testResolveTokenExpired() {
-        JWTUtils jwtUtils = newJwtUtilsWithDevSecretAllowed();
+        JWTUtils jwtUtils = newJwtUtilsWithConfiguredSecret();
 
         Long id = 2L;
         String username = "expiredUser";
@@ -80,14 +88,14 @@ public class JWTUtilsTest {
                 .withClaim(JWTUtils.CLAIM_ID, id)
                 .withClaim(JWTUtils.CLAIM_USERNAME, username)
                 .withExpiresAt(date)
-                .sign(Algorithm.HMAC256(JWTUtils.DEFAULT_DEV_SECRET));
+                .sign(Algorithm.HMAC256(TEST_SECRET));
 
         assertThrows(JWTVerificationException.class, () -> jwtUtils.resolveToken(token));
     }
 
     @Test
     public void testResolveTokenIllegal() {
-        JWTUtils jwtUtils = newJwtUtilsWithDevSecretAllowed();
+        JWTUtils jwtUtils = newJwtUtilsWithConfiguredSecret();
 
         String illegalToken =
                 "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c";
@@ -96,7 +104,7 @@ public class JWTUtilsTest {
 
     @Test
     public void testResolveTokenWrongFormat() {
-        JWTUtils jwtUtils = newJwtUtilsWithDevSecretAllowed();
+        JWTUtils jwtUtils = newJwtUtilsWithConfiguredSecret();
 
         String wrongFormatToken = "wrong_format_token";
         assertThrows(JWTDecodeException.class, () -> jwtUtils.resolveToken(wrongFormatToken));
@@ -104,7 +112,7 @@ public class JWTUtilsTest {
 
     @Test
     public void testGenerateTokenUsernameEmpty() {
-        JWTUtils jwtUtils = newJwtUtilsWithDevSecretAllowed();
+        JWTUtils jwtUtils = newJwtUtilsWithConfiguredSecret();
 
         String token = jwtUtils.generateToken(1L, "", 1);
         assertNotNull(token);
@@ -115,7 +123,7 @@ public class JWTUtilsTest {
 
     @Test
     public void testResolveTokenMissingIatRejected() {
-        JWTUtils jwtUtils = newJwtUtilsWithDevSecretAllowed();
+        JWTUtils jwtUtils = newJwtUtilsWithConfiguredSecret();
 
         String token = JWT.create()
                 .withIssuer("bigtop-manager")
@@ -124,17 +132,52 @@ public class JWTUtilsTest {
                 .withClaim(JWTUtils.CLAIM_TOKEN_VERSION, 1)
                 .withExpiresAt(new Date(System.currentTimeMillis() + 60_000))
                 // intentionally no iat
-                .sign(Algorithm.HMAC256(JWTUtils.DEFAULT_DEV_SECRET));
+                .sign(Algorithm.HMAC256(TEST_SECRET));
 
         assertThrows(JWTVerificationException.class, () -> jwtUtils.resolveToken(token));
     }
 
     @Test
-    public void testSecretRequiredByDefault() {
-        JwtProperties props = new JwtProperties();
-        props.setAllowDefaultSecret(false);
-        JWTUtils jwtUtils = new JWTUtils(props);
+    public void testValidateConfigurationSucceedsWith32ByteSecret() {
+        JWTUtils jwtUtils = newJwtUtilsWithSecret("a".repeat(JWTUtils.MIN_SECRET_BYTES));
+        assertDoesNotThrow(jwtUtils::validateConfiguration);
+    }
 
-        assertThrows(IllegalStateException.class, () -> jwtUtils.generateToken(1L, "u", 1));
+    @Test
+    public void testValidateConfigurationFailsWhenSecretMissingOrBlank() {
+        JWTUtils nullSecret = newJwtUtilsWithSecret(null);
+        IllegalStateException nullEx = assertThrows(IllegalStateException.class, nullSecret::validateConfiguration);
+        assertTrue(nullEx.getMessage().contains("BIGTOP_MANAGER_JWT_SECRET"));
+        assertThrows(IllegalStateException.class, () -> nullSecret.generateToken(1L, "u", 1));
+
+        JWTUtils blankSecret = newJwtUtilsWithSecret("   ");
+        assertThrows(IllegalStateException.class, blankSecret::validateConfiguration);
+    }
+
+    @Test
+    public void testValidateConfigurationFailsWhenSecretTooShort() {
+        JWTUtils shortSecret = newJwtUtilsWithSecret("a".repeat(JWTUtils.MIN_SECRET_BYTES - 1));
+        IllegalStateException ex = assertThrows(IllegalStateException.class, shortSecret::validateConfiguration);
+        assertTrue(ex.getMessage().contains("32 bytes"));
+        assertThrows(IllegalStateException.class, () -> shortSecret.generateToken(1L, "u", 1));
+
+        JWTUtils legacySecret = newJwtUtilsWithSecret("r0PGVyvjKOxUBwGt");
+        assertThrows(IllegalStateException.class, legacySecret::validateConfiguration);
+    }
+
+    @Test
+    public void testLegacyHardcodedSecretRejected() {
+        JWTUtils jwtUtils = newJwtUtilsWithConfiguredSecret();
+
+        String forgedLegacyToken = JWT.create()
+                .withIssuer("bigtop-manager")
+                .withAudience("bigtop-manager")
+                .withIssuedAt(new Date())
+                .withClaim(JWTUtils.CLAIM_ID, 1L)
+                .withClaim(JWTUtils.CLAIM_USERNAME, "admin")
+                .withClaim(JWTUtils.CLAIM_TOKEN_VERSION, 1)
+                .withExpiresAt(new Date(System.currentTimeMillis() + 60_000))
+                .sign(Algorithm.HMAC256("r0PGVyvjKOxUBwGt"));
+        assertThrows(JWTVerificationException.class, () -> jwtUtils.resolveToken(forgedLegacyToken));
     }
 }

@@ -28,6 +28,8 @@ import com.auth0.jwt.algorithms.Algorithm;
 import com.auth0.jwt.exceptions.JWTVerificationException;
 import com.auth0.jwt.interfaces.DecodedJWT;
 
+import jakarta.annotation.PostConstruct;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Date;
@@ -41,17 +43,18 @@ public class JWTUtils {
 
     public static final String CLAIM_TOKEN_VERSION = "token_version";
 
-    /**
-     * Dev-only fallback secret to preserve local boot for contributors.
-     * <p>
-     * In production, configure `bigtop-manager.auth.jwt.secret`.
-     */
-    static final String DEFAULT_DEV_SECRET = "r0PGVyvjKOxUBwGt";
+    /** Minimum HMAC-SHA256 key length in bytes per RFC 7518 Section 3.2. */
+    public static final int MIN_SECRET_BYTES = 32;
 
     private final JwtProperties jwtProperties;
 
     public JWTUtils(JwtProperties jwtProperties) {
         this.jwtProperties = jwtProperties;
+    }
+
+    @PostConstruct
+    public void validateConfiguration() {
+        getSigningSecret();
     }
 
     public String generateToken(Long userId, String username, Integer tokenVersion) {
@@ -95,15 +98,19 @@ public class JWTUtils {
 
     private String getSigningSecret() {
         String secret = jwtProperties.getSecret();
-        if (secret != null && !secret.isBlank()) {
-            return secret;
+        if (secret == null || secret.isBlank()) {
+            throw new IllegalStateException("JWT secret is not configured. Please set BIGTOP_MANAGER_JWT_SECRET "
+                    + "(or bigtop-manager.auth.jwt.secret) to a random value of at least " + MIN_SECRET_BYTES
+                    + " bytes (e.g. `openssl rand -base64 32`).");
         }
 
-        if (jwtProperties.isAllowDefaultSecret()) {
-            return DEFAULT_DEV_SECRET;
+        if (secret.getBytes(StandardCharsets.UTF_8).length < MIN_SECRET_BYTES) {
+            throw new IllegalStateException("JWT secret is too short (minimum " + MIN_SECRET_BYTES
+                    + " bytes required for HS256). Please set BIGTOP_MANAGER_JWT_SECRET "
+                    + "(or bigtop-manager.auth.jwt.secret) to a random value of at least " + MIN_SECRET_BYTES
+                    + " bytes (e.g. `openssl rand -base64 32`).");
         }
 
-        throw new IllegalStateException(
-                "JWT secret is not configured. Please set bigtop-manager.auth.jwt.secret (or enable allowDefaultSecret for dev only).");
+        return secret;
     }
 }

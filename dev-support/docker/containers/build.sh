@@ -34,10 +34,13 @@ log() {
 # Generate a random JWT secret for local dev if user didn't provide one.
 init_jwt_secret() {
   if [ -z "${BIGTOP_MANAGER_JWT_SECRET}" ]; then
-    # Dev-support default. Override by exporting BIGTOP_MANAGER_JWT_SECRET before running this script.
-    BIGTOP_MANAGER_JWT_SECRET="r0PGVyvjKOxUBwGt"
+    if command -v openssl >/dev/null 2>&1; then
+      BIGTOP_MANAGER_JWT_SECRET="$(openssl rand -hex 32)"
+    else
+      BIGTOP_MANAGER_JWT_SECRET="$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')"
+    fi
     export BIGTOP_MANAGER_JWT_SECRET
-    log "Defaulted BIGTOP_MANAGER_JWT_SECRET for dev-support"
+    log "Generated random BIGTOP_MANAGER_JWT_SECRET for dev-support (export BIGTOP_MANAGER_JWT_SECRET to override)"
   else
     log "Using provided BIGTOP_MANAGER_JWT_SECRET for dev-support"
   fi

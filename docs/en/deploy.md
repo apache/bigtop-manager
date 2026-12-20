@@ -29,13 +29,13 @@ server:
 ```
 
 ### Authentication Configuration
-Set the HTTP JWT secret for the Web UI, REST API, and MCP, and select the Server-to-Agent gRPC mode in the Server's `conf/application.yml`:
+Set the required HTTP JWT secret for the Web UI, REST API, and MCP (at least 32 bytes / 256 bits, e.g. generated with `openssl rand -base64 32`; the Server fails fast on startup if missing or shorter than 32 bytes), and select the Server-to-Agent gRPC mode in the Server's `conf/application.yml`:
 
 ```yaml
 bigtop-manager:
   auth:
     jwt:
-      secret: "CHANGE_ME_TO_A_STRONG_RANDOM_SECRET" # or set env var BIGTOP_MANAGER_JWT_SECRET
+      secret: "CHANGE_ME_TO_A_STRONG_RANDOM_SECRET" # required, >= 32 bytes; or set env var BIGTOP_MANAGER_JWT_SECRET
 grpc:
   auth:
     mode: jwt

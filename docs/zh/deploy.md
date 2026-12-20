@@ -29,13 +29,13 @@ server:
 ```
 
 ### 认证配置
-在 Server 的 `conf/application.yml` 中配置 Web UI、REST API 和 MCP 使用的 HTTP JWT 密钥，并选择 Server 与 Agent 之间的 gRPC 认证模式：
+在 Server 的 `conf/application.yml` 中配置 Web UI、REST API 和 MCP 使用的必填 HTTP JWT 密钥（长度至少为 32 字节 / 256-bit，可通过 `openssl rand -base64 32` 生成；缺失或不足 32 字节时 Server 会在启动阶段直接报错退出），并选择 Server 与 Agent 之间的 gRPC 认证模式：
 
 ```yaml
 bigtop-manager:
   auth:
     jwt:
-      secret: "CHANGE_ME_TO_A_STRONG_RANDOM_SECRET" # 或通过环境变量 BIGTOP_MANAGER_JWT_SECRET 传入
+      secret: "CHANGE_ME_TO_A_STRONG_RANDOM_SECRET" # 必填，至少 32 字节；或通过环境变量 BIGTOP_MANAGER_JWT_SECRET 传入
 grpc:
   auth:
     mode: jwt
