@@ -20,6 +20,7 @@ package org.apache.bigtop.manager.server.model.req;
 
 import lombok.Data;
 
+import jakarta.validation.Valid;
 import java.util.List;
 
 @Data
@@ -29,5 +30,5 @@ public class ServiceConfigReq {
 
     private String name;
 
-    private List<PropertyReq> properties;
+    private List<@Valid PropertyReq> properties;
 }

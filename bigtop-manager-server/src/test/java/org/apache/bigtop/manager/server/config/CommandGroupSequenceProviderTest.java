@@ -46,9 +46,10 @@ class CommandGroupSequenceProviderTest {
         req.setCommandLevel(CommandLevel.SERVICE);
         req.setCommand(Command.ADD);
         List<Class<?>> groups = provider.getValidationGroups(req);
-        assertEquals(2, groups.size());
+        assertEquals(3, groups.size());
         assertTrue(groups.contains(CommandReq.class));
-        assertTrue(groups.contains(CommandGroupSequenceProvider.ServiceInstallCommandGroup.class));
+        assertTrue(groups.contains(CommandGroupSequenceProvider.ServiceCommandGroup.class));
+        assertTrue(groups.contains(CommandGroupSequenceProvider.ServiceAddCommandGroup.class));
     }
 
     @Test
@@ -72,8 +73,41 @@ class CommandGroupSequenceProviderTest {
     void testGetValidationGroups_UnsetCommand() {
         req.setCommandLevel(CommandLevel.SERVICE);
         List<Class<?>> groups = provider.getValidationGroups(req);
-        assertEquals(2, groups.size());
+        assertEquals(1, groups.size());
         assertTrue(groups.contains(CommandReq.class));
-        assertTrue(groups.contains(CommandGroupSequenceProvider.ServiceCommandGroup.class));
+    }
+
+    @Test
+    void testGetValidationGroups_ClusterLevel_AddAndOtherCommand() {
+        req.setCommandLevel(CommandLevel.CLUSTER);
+        req.setCommand(Command.ADD);
+        List<Class<?>> addGroups = provider.getValidationGroups(req);
+        assertEquals(3, addGroups.size());
+        assertTrue(addGroups.contains(CommandReq.class));
+        assertTrue(addGroups.contains(CommandGroupSequenceProvider.ClusterCommandGroup.class));
+        assertTrue(addGroups.contains(CommandGroupSequenceProvider.ClusterAddCommandGroup.class));
+
+        req.setCommand(Command.START);
+        List<Class<?>> startGroups = provider.getValidationGroups(req);
+        assertEquals(3, startGroups.size());
+        assertTrue(startGroups.contains(CommandReq.class));
+        assertTrue(startGroups.contains(CommandGroupSequenceProvider.ClusterCommandGroup.class));
+        assertTrue(startGroups.contains(CommandGroupSequenceProvider.ClusterOperateCommandGroup.class));
+    }
+
+    @Test
+    void testGetValidationGroups_HostAndComponentLevel() {
+        req.setCommand(Command.START);
+        req.setCommandLevel(CommandLevel.HOST);
+        List<Class<?>> hostGroups = provider.getValidationGroups(req);
+        assertEquals(2, hostGroups.size());
+        assertTrue(hostGroups.contains(CommandReq.class));
+        assertTrue(hostGroups.contains(CommandGroupSequenceProvider.HostCommandGroup.class));
+
+        req.setCommandLevel(CommandLevel.COMPONENT);
+        List<Class<?>> componentGroups = provider.getValidationGroups(req);
+        assertEquals(2, componentGroups.size());
+        assertTrue(componentGroups.contains(CommandReq.class));
+        assertTrue(componentGroups.contains(CommandGroupSequenceProvider.ComponentCommandGroup.class));
     }
 }

@@ -29,6 +29,7 @@ import org.apache.bigtop.manager.server.model.vo.ServiceVO;
 import org.apache.bigtop.manager.server.service.ServiceService;
 import org.apache.bigtop.manager.server.utils.ResponseEntity;
 
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -46,9 +47,11 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.extern.slf4j.Slf4j;
 
 import jakarta.annotation.Resource;
+import jakarta.validation.Valid;
 import java.util.List;
 
 @Slf4j
+@Validated
 @Tag(name = "Cluster Service Controller")
 @RestController
 @RequestMapping("/clusters/{clusterId}/services")
@@ -110,7 +113,7 @@ public class ServiceController {
     @Operation(summary = "update service configs", description = "Update service configs")
     @PostMapping("/{id}/configs")
     public ResponseEntity<List<ServiceConfigVO>> updateConf(
-            @PathVariable Long clusterId, @PathVariable Long id, @RequestBody List<ServiceConfigReq> reqs) {
+            @PathVariable Long clusterId, @PathVariable Long id, @RequestBody List<@Valid ServiceConfigReq> reqs) {
         return ResponseEntity.success(serviceService.updateConf(clusterId, id, reqs));
     }
 

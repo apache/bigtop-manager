@@ -48,9 +48,11 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
 import jakarta.annotation.Resource;
+import jakarta.validation.Valid;
 import java.util.ArrayList;
 import java.util.List;
 
+@Validated
 @Tag(name = "Host Controller")
 @RestController
 @RequestMapping("/hosts")
@@ -122,7 +124,7 @@ public class HostController {
 
     @Operation(summary = "Install dependencies", description = "Install dependencies on a host")
     @PostMapping("/install-dependencies")
-    public ResponseEntity<Boolean> installDependencies(@RequestBody @Validated List<HostReq> hostReqs) {
+    public ResponseEntity<Boolean> installDependencies(@RequestBody List<@Valid HostReq> hostReqs) {
         List<HostDTO> hostDTOList = new ArrayList<>();
         hostReqs.forEach(hostReq -> hostDTOList.add(HostConverter.INSTANCE.fromReq2DTO(hostReq)));
         return ResponseEntity.success(hostService.installDependencies(hostDTOList));

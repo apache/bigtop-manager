@@ -28,10 +28,13 @@ import org.apache.bigtop.manager.server.model.req.command.ServiceCommandReq;
 
 import org.hibernate.validator.group.GroupSequenceProvider;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import java.util.List;
 
@@ -45,21 +48,41 @@ public class CommandReq {
     @Schema(example = "custom_command")
     private String customCommand;
 
-    @Schema(example = "1")
+    @NotNull(groups = {CommandGroupSequenceProvider.ClusterOperateCommandGroup.class}) @Schema(example = "1")
     private Long clusterId;
 
     @NotNull @Schema(example = "cluster")
     private CommandLevel commandLevel;
 
-    @Schema(description = "Command details for cluster level command")
+    @Valid
+    @NotNull(groups = {CommandGroupSequenceProvider.ClusterAddCommandGroup.class}) @Schema(description = "Command details for cluster level command")
     private ClusterCommandReq clusterCommand;
 
+    @NotEmpty(groups = {CommandGroupSequenceProvider.HostCommandGroup.class})
     @Schema(description = "Command details for host level command")
     private List<@Valid HostCommandReq> hostCommands;
 
+    @NotEmpty(groups = {CommandGroupSequenceProvider.ServiceCommandGroup.class})
     @Schema(description = "Command details for service level command")
     private List<@Valid ServiceCommandReq> serviceCommands;
 
+    @NotEmpty(groups = {CommandGroupSequenceProvider.ComponentCommandGroup.class})
     @Schema(description = "Command details for component level command")
     private List<@Valid ComponentCommandReq> componentCommands;
+
+    @JsonIgnore
+    @Schema(hidden = true)
+    @AssertTrue(
+            message = "Service add command requires non-empty componentHosts",
+            groups = {CommandGroupSequenceProvider.ServiceAddCommandGroup.class})
+    public boolean isServiceAddValid() {
+        if (serviceCommands == null || serviceCommands.isEmpty()) {
+            return true;
+        }
+        return serviceCommands.stream()
+                .allMatch(sc -> sc != null
+                        && (Boolean.TRUE.equals(sc.getInstalled())
+                                || (sc.getComponentHosts() != null
+                                        && !sc.getComponentHosts().isEmpty())));
+    }
 }

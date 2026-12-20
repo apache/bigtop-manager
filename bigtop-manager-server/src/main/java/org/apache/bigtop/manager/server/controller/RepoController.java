@@ -24,6 +24,7 @@ import org.apache.bigtop.manager.server.model.vo.RepoVO;
 import org.apache.bigtop.manager.server.service.RepoService;
 import org.apache.bigtop.manager.server.utils.ResponseEntity;
 
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -34,8 +35,10 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
 import jakarta.annotation.Resource;
+import jakarta.validation.Valid;
 import java.util.List;
 
+@Validated
 @Tag(name = "Repo Controller")
 @RestController
 @RequestMapping("/repos")
@@ -52,7 +55,7 @@ public class RepoController {
 
     @Operation(summary = "update", description = "Update repos")
     @PutMapping
-    public ResponseEntity<List<RepoVO>> update(@RequestBody List<RepoReq> repoReqList) {
+    public ResponseEntity<List<RepoVO>> update(@RequestBody List<@Valid RepoReq> repoReqList) {
         return ResponseEntity.success(repoService.update(RepoConverter.INSTANCE.fromReq2DTO(repoReqList)));
     }
 }
