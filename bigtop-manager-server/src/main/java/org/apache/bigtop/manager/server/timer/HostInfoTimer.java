@@ -60,27 +60,29 @@ public class HostInfoTimer {
 
         String hostname = hostPO.getHostname();
         Integer grpcPort = hostPO.getGrpcPort();
+        HostPO changes = new HostPO();
+        changes.setId(hostPO.getId());
         try {
             HostInfoServiceGrpc.HostInfoServiceBlockingStub stub = GrpcClient.getBlockingStub(
                     hostname, grpcPort, HostInfoServiceGrpc.HostInfoServiceBlockingStub.class);
             HostInfoReply reply = stub.getHostInfo(HostInfoRequest.newBuilder().build());
 
-            hostPO.setArch(reply.getArch());
-            hostPO.setAvailableProcessors(reply.getAvailableProcessors());
-            hostPO.setIpv4(reply.getIpv4());
-            hostPO.setIpv6(reply.getIpv6());
-            hostPO.setOs(reply.getOs());
-            hostPO.setFreeMemorySize(reply.getFreeMemorySize());
-            hostPO.setTotalMemorySize(reply.getTotalMemorySize());
-            hostPO.setFreeDisk(reply.getFreeDisk());
-            hostPO.setTotalDisk(reply.getTotalDisk());
-            hostPO.setStatus(HealthyStatusEnum.HEALTHY.getCode());
+            changes.setArch(reply.getArch());
+            changes.setAvailableProcessors(reply.getAvailableProcessors());
+            changes.setIpv4(reply.getIpv4());
+            changes.setIpv6(reply.getIpv6());
+            changes.setOs(reply.getOs());
+            changes.setFreeMemorySize(reply.getFreeMemorySize());
+            changes.setTotalMemorySize(reply.getTotalMemorySize());
+            changes.setFreeDisk(reply.getFreeDisk());
+            changes.setTotalDisk(reply.getTotalDisk());
+            changes.setStatus(HealthyStatusEnum.HEALTHY.getCode());
         } catch (Exception e) {
-            hostPO.setStatus(HealthyStatusEnum.UNHEALTHY.getCode());
-            hostPO.setErrInfo(e.toString());
+            changes.setStatus(HealthyStatusEnum.UNHEALTHY.getCode());
+            changes.setErrInfo(e.toString());
             log.error("Error getting host info for {}", hostname, e);
         }
 
-        hostDao.partialUpdateById(hostPO);
+        hostDao.partialUpdateById(changes);
     }
 }

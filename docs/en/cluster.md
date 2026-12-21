@@ -41,6 +41,13 @@ When adding a host, the following information needs to be filled in:
 
 ![Host](https://github.com/user-attachments/assets/761b9931-54f3-4309-adc0-87b611b68e7f)
 
+#### Edit a Host
+Saving a registered host updates only the description and ports you changed.
+
+Stored SSH credentials are not shown. To keep them, leave the authentication method unchanged and **Replace SSH credentials** unchecked. To replace a password or key, select **Replace SSH credentials**. When switching to password or key authentication, enter the new credentials.
+
+To change a private key's passphrase, submit the key again with the new passphrase. If uploading a file, wait for the upload to finish before saving. The server checks that it can read and unlock the replacement key before saving it. Leave the passphrase blank only for an unencrypted key.
+
 #### Install Dependencies
 After entering the host information and before proceeding to the next step, users need to install dependencies, i.e., install the agent application on the corresponding host.
 

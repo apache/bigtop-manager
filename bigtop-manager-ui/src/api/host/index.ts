@@ -41,8 +41,8 @@ export const getInstalledStatus = () => {
   return get<InstalledStatusVO[]>('/hosts/installed-status')
 }
 
-export const updateHost = (data: HostParams) => {
-  return put<HostVO[]>(`/hosts/${data.id}`, data)
+export const updateHost = (data: HostParams & { id: number }) => {
+  return put<HostVO>(`/hosts/${data.id}`, data)
 }
 
 export const removeHost = (data: { ids: number[] }) => {

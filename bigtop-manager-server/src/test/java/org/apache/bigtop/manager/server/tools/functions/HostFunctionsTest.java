@@ -18,7 +18,10 @@
  */
 package org.apache.bigtop.manager.server.tools.functions;
 
+import org.apache.bigtop.manager.common.utils.JsonUtils;
+import org.apache.bigtop.manager.dao.po.HostPO;
 import org.apache.bigtop.manager.dao.query.HostQuery;
+import org.apache.bigtop.manager.server.model.converter.HostConverter;
 import org.apache.bigtop.manager.server.model.vo.HostVO;
 import org.apache.bigtop.manager.server.model.vo.PageVO;
 import org.apache.bigtop.manager.server.service.HostService;
@@ -30,6 +33,8 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.github.pagehelper.PageInfo;
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
 import dev.langchain4j.agent.tool.ToolSpecification;
 import dev.langchain4j.model.chat.request.json.JsonSchemaElement;
@@ -39,6 +44,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.when;
@@ -57,13 +63,15 @@ class HostFunctionsTest {
 
     @BeforeEach
     void setUp() {
-        testHost = new HostVO();
-        testHost.setId(1L);
-        testHost.setHostname("test-host");
-
-        testPage = new PageVO<>();
-        testPage.setContent(List.of(testHost));
-        testPage.setTotal(1L);
+        HostPO host = new HostPO();
+        host.setId(1L);
+        host.setHostname("test-host");
+        host.setSshPassword("test-password");
+        host.setSshKeyString("test-key");
+        host.setSshKeyFilename("test-key-file");
+        host.setSshKeyPassword("test-passphrase");
+        testHost = HostConverter.INSTANCE.fromPO2VO(host);
+        testPage = PageVO.of(new PageInfo<>(List.of(host)));
     }
 
     @Test
@@ -79,7 +87,7 @@ class HostFunctionsTest {
     }
 
     @Test
-    void testGetHostByIdExecutorFound() throws Exception {
+    void testGetHostByIdExecutorFound() {
         when(hostService.get(1L)).thenReturn(testHost);
 
         Map<ToolSpecification, ToolExecutor> tools = hostFunctions.getHostById();
@@ -89,11 +97,7 @@ class HostFunctionsTest {
         String result = executor.execute(
                 ToolExecutionRequest.builder().arguments(arguments).build(), null);
 
-        // Use system-independent newline character regex
-        String expectedPattern = ".*\"hostname\"\\s*:\\s*\"test-host\".*";
-        assertTrue(
-                result.replaceAll("\\R", System.lineSeparator()).matches("(?s)" + expectedPattern),
-                "Hostname should match with any line separators");
+        assertHostWithoutCredentials(JsonUtils.readFromString(result, JsonNode.class));
     }
 
     @Test
@@ -136,11 +140,17 @@ class HostFunctionsTest {
         String result = executor.execute(
                 ToolExecutionRequest.builder().arguments(arguments).build(), null);
 
-        // System-independent matching pattern
-        String totalPattern = "(?s).*\"total\"\\s*:\\s*1.*";
-        String hostPattern = "(?s).*\"hostname\"\\s*:\\s*\"test-host\".*";
-        assertTrue(result.matches(totalPattern), "Should contain total=1");
-        assertTrue(result.matches(hostPattern), "Should contain hostname=test-host");
+        JsonNode page = JsonUtils.readFromString(result, JsonNode.class);
+        assertEquals(1, page.path("total").asInt());
+        assertHostWithoutCredentials(page.path("content").path(0));
+    }
+
+    private void assertHostWithoutCredentials(JsonNode host) {
+        assertEquals("test-host", host.path("hostname").asText());
+        assertFalse(host.has("sshPassword"));
+        assertFalse(host.has("sshKeyString"));
+        assertFalse(host.has("sshKeyFilename"));
+        assertFalse(host.has("sshKeyPassword"));
     }
 
     @Test

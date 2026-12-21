@@ -26,6 +26,7 @@ import org.apache.bigtop.manager.server.model.req.HostReq;
 import org.apache.bigtop.manager.server.model.vo.HostVO;
 
 import org.mapstruct.Mapper;
+import org.mapstruct.Mapping;
 import org.mapstruct.factory.Mappers;
 
 import java.util.List;
@@ -51,6 +52,13 @@ public interface HostConverter {
     List<HostVO> fromPO2VO(List<HostPO> hostPOList);
 
     HostPO fromDTO2PO(HostDTO hostDTO);
+
+    @Mapping(target = "authType", ignore = true)
+    @Mapping(target = "sshPassword", ignore = true)
+    @Mapping(target = "sshKeyString", ignore = true)
+    @Mapping(target = "sshKeyFilename", ignore = true)
+    @Mapping(target = "sshKeyPassword", ignore = true)
+    HostPO fromDTO2UpdatePO(HostDTO hostDTO);
 
     default List<HostPO> fromDTO2POListUsingHostnames(HostDTO hostDTO) {
         return hostDTO.getHostnames().stream()

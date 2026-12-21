@@ -32,11 +32,13 @@ import org.apache.sshd.common.config.keys.loader.KeyPairResourceLoader;
 import org.apache.sshd.common.keyprovider.KeyIdentityProvider;
 import org.apache.sshd.common.util.security.SecurityUtils;
 
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
-import java.io.File;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.security.GeneralSecurityException;
+import java.security.InvalidKeyException;
 import java.security.KeyPair;
 import java.util.Collection;
 import java.util.EnumSet;
@@ -66,10 +68,9 @@ public class RemoteSSHUtils {
             String keyPassword,
             String command)
             throws Exception {
-        String keyPath = StringUtils.isEmpty(keyFilename)
-                ? null
-                : ProjectPathUtils.getKeyStorePath() + File.separator + keyFilename;
-        try (SshClient client = getSshClient(keyPath, keyString, keyPassword)) {
+        Collection<KeyPair> keys = loadPrivateKeys(keyFilename, keyString, keyPassword);
+        try (SshClient client = getSshClient()) {
+            client.setKeyIdentityProvider(KeyIdentityProvider.wrapKeyPairs(keys));
             return run(client, host, port, user, command);
         }
     }
@@ -106,22 +107,38 @@ public class RemoteSSHUtils {
         return client;
     }
 
-    public static SshClient getSshClient(String keyPath, String keyString, String keyPassword) throws Exception {
-        SshClient client = SshClient.setUpDefaultClient();
+    public static void validatePrivateKey(String keyFilename, String keyString, String keyPassword)
+            throws IOException, GeneralSecurityException {
+        loadPrivateKeys(keyFilename, keyString, keyPassword);
+    }
+
+    private static Collection<KeyPair> loadPrivateKeys(String keyFilename, String keyString, String keyPassword)
+            throws IOException, GeneralSecurityException {
         KeyPairResourceLoader loader = SecurityUtils.getKeyPairResourceParser();
-        FilePasswordProvider passwordProvider = null;
-        if (StringUtils.isNotBlank(keyPassword)) {
-            passwordProvider = FilePasswordProvider.of(keyPassword);
+        FilePasswordProvider passwordProvider =
+                StringUtils.isEmpty(keyPassword) ? null : FilePasswordProvider.of(keyPassword);
+
+        Collection<KeyPair> keys;
+        if (StringUtils.isNotBlank(keyFilename)) {
+            Path name = Path.of(keyFilename);
+            if (name.getFileName() == null
+                    || !keyFilename.equals(name.getFileName().toString())) {
+                throw new InvalidKeyException("Expected an uploaded SSH key filename");
+            }
+            Path keyPath = Path.of(ProjectPathUtils.getKeyStorePath()).resolve(name);
+            if (!Files.isRegularFile(keyPath, LinkOption.NOFOLLOW_LINKS)) {
+                throw new InvalidKeyException("SSH key file is not a regular file");
+            }
+            keys = loader.loadKeyPairs(null, keyPath, passwordProvider, LinkOption.NOFOLLOW_LINKS);
+        } else if (StringUtils.isNotBlank(keyString)) {
+            keys = loader.loadKeyPairs(null, () -> "keyStringResource", passwordProvider, keyString);
+        } else {
+            throw new InvalidKeyException("Missing SSH private key");
         }
 
-        Collection<KeyPair> keys = null;
-        if (StringUtils.isNotBlank(keyPath)) {
-            keys = loader.loadKeyPairs(null, new File(keyPath).toPath(), passwordProvider);
-        } else {
-            InputStream keyStream = new ByteArrayInputStream(keyString.getBytes(StandardCharsets.UTF_8));
-            keys = loader.loadKeyPairs(null, () -> "keyStringResource", passwordProvider, keyStream);
+        if (keys.stream().noneMatch(key -> key.getPrivate() != null)) {
+            throw new InvalidKeyException("No SSH private key found");
         }
-        client.setKeyIdentityProvider(KeyIdentityProvider.wrapKeyPairs(keys));
-        return client;
+        return keys;
     }
 }
