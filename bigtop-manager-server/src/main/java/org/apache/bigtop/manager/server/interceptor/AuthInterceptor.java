@@ -36,12 +36,11 @@ public class AuthInterceptor implements HandlerInterceptor {
     @Autowired
     private TokenAuthenticator tokenAuthenticator;
 
-    private ResponseEntity<?> responseEntity;
-
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler)
             throws Exception {
-        if (checkLogin(request) && checkPermission()) {
+        ResponseEntity<?> responseEntity = checkAuthenticated(request);
+        if (responseEntity == null && checkPermission()) {
             return HandlerInterceptor.super.preHandle(request, response, handler);
         } else {
             response.setHeader("Content-Type", "application/json; charset=UTF-8");
@@ -69,9 +68,8 @@ public class AuthInterceptor implements HandlerInterceptor {
         SessionUserHolder.clear();
     }
 
-    private Boolean checkLogin(HttpServletRequest request) {
-        responseEntity = tokenAuthenticator.authenticate(request);
-        return responseEntity == null;
+    private ResponseEntity<?> checkAuthenticated(HttpServletRequest request) {
+        return tokenAuthenticator.authenticate(request);
     }
 
     private Boolean checkPermission() {
