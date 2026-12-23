@@ -89,7 +89,7 @@ class MCPInterceptorTest {
                 .thenReturn("Login required");
 
         JwtProperties jwtProperties = new JwtProperties();
-        jwtProperties.setSecret("unit-test-secret");
+        jwtProperties.setSecret("unit-test-secret-0123456789abcdef");
         jwtProperties.setIssuer("bigtop-manager");
         jwtProperties.setAudience("bigtop-manager");
         jwtProperties.setExpirationDays(7);

@@ -29,19 +29,27 @@ server:
 ```
 
 ### 认证配置
-在 Server 的 `conf/application.yml` 中配置 Web UI、REST API 和 MCP 使用的 HTTP JWT 密钥，并选择 Server 与 Agent 之间的 gRPC 认证模式：
+在 Server 的 `conf/application.yml` 中配置 Web UI、REST API 和 MCP 使用的必填 HTTP JWT 密钥（长度至少为 32 字节 / 256-bit；缺失或不足 32 字节时 Server 会在启动阶段直接报错退出），并选择 Server 与 Agent 之间的 gRPC 认证模式：
 
 ```yaml
 bigtop-manager:
   auth:
     jwt:
-      secret: "CHANGE_ME_TO_A_STRONG_RANDOM_SECRET" # 或通过环境变量 BIGTOP_MANAGER_JWT_SECRET 传入
+      secret: ${BIGTOP_MANAGER_JWT_SECRET:}
 grpc:
   auth:
     mode: jwt
     certs-dir: conf/certs
     auto-generate-certs: true
 ```
+
+启动 Server 前先生成一个随机密钥并通过 `BIGTOP_MANAGER_JWT_SECRET` 环境变量传入：
+
+```bash
+export BIGTOP_MANAGER_JWT_SECRET=$(openssl rand -hex 32)
+```
+
+请妥善保存生成的密钥，并在后续重启时持续使用同一个值（否则已签发的登录 Token 将全部失效）。
 
 默认的 `jwt` 模式通过 TLS 传输 JWT；`mtls` 模式使用双向 TLS。启用 `auto-generate-certs` 后，Server 会在启动时初始化所选模式所需的凭据。若 CA 签名密钥由 Server 管理，通过 SSH 安装 Agent 时也会为各节点签发证书。
 

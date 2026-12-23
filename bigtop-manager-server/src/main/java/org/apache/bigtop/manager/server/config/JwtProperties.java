@@ -29,7 +29,7 @@ public class JwtProperties {
     /**
      * JWT signing secret.
      * <p>
-     * Must be set in production (e.g. via env var) to prevent forged tokens.
+     * Must be configured (e.g. via {@code BIGTOP_MANAGER_JWT_SECRET}) with at least 32 bytes (256 bits) for HS256.
      */
     private String secret;
 
@@ -41,11 +41,4 @@ public class JwtProperties {
 
     /** Token validity period in days. */
     private int expirationDays = 7;
-
-    /**
-     * Whether to allow a built-in dev secret as fallback.
-     * <p>
-     * Keep this false in production.
-     */
-    private boolean allowDefaultSecret = false;
 }
