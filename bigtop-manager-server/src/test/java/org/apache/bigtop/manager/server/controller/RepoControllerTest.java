@@ -34,7 +34,9 @@ import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import jakarta.validation.Validation;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -95,6 +97,19 @@ public class RepoControllerTest {
         ResponseEntity<List<RepoVO>> response = repoController.list();
 
         assertNotNull(response.getData());
+    }
+
+    @Test
+    void updateRepos_rejectsNullElement() throws NoSuchMethodException {
+        try (var factory = Validation.buildDefaultValidatorFactory()) {
+            var violations = factory.getValidator()
+                    .forExecutables()
+                    .validateParameters(
+                            repoController,
+                            RepoController.class.getMethod("update", List.class),
+                            new Object[] {Collections.singletonList(null)});
+            assertEquals(1, violations.size());
+        }
     }
 
     @Test

@@ -34,15 +34,14 @@ public class CommandGroupSequenceProvider implements DefaultGroupSequenceProvide
         List<Class<?>> defaultGroupSequence = new ArrayList<>();
         defaultGroupSequence.add(CommandReq.class);
 
-        if (bean != null) {
+        if (bean != null && bean.getCommandLevel() != null && bean.getCommand() != null) {
             CommandLevel commandLevel = bean.getCommandLevel();
 
             switch (commandLevel) {
                 case SERVICE:
+                    defaultGroupSequence.add(ServiceCommandGroup.class);
                     if (bean.getCommand() == Command.ADD) {
-                        defaultGroupSequence.add(ServiceInstallCommandGroup.class);
-                    } else {
-                        defaultGroupSequence.add(ServiceCommandGroup.class);
+                        defaultGroupSequence.add(ServiceAddCommandGroup.class);
                     }
                     break;
                 case HOST:
@@ -53,6 +52,11 @@ public class CommandGroupSequenceProvider implements DefaultGroupSequenceProvide
                     break;
                 case CLUSTER:
                     defaultGroupSequence.add(ClusterCommandGroup.class);
+                    if (bean.getCommand() == Command.ADD) {
+                        defaultGroupSequence.add(ClusterAddCommandGroup.class);
+                    } else {
+                        defaultGroupSequence.add(ClusterOperateCommandGroup.class);
+                    }
                     break;
             }
         }
@@ -65,7 +69,11 @@ public class CommandGroupSequenceProvider implements DefaultGroupSequenceProvide
 
     public interface ComponentCommandGroup {}
 
-    public interface ServiceInstallCommandGroup {}
+    public interface ServiceAddCommandGroup {}
+
+    public interface ClusterAddCommandGroup {}
+
+    public interface ClusterOperateCommandGroup {}
 
     public interface ClusterCommandGroup {}
 }

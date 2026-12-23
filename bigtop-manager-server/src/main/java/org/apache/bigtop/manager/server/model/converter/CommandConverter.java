@@ -25,6 +25,7 @@ import org.apache.bigtop.manager.server.model.req.CommandReq;
 import org.apache.bigtop.manager.server.model.req.command.ServiceCommandReq;
 
 import org.mapstruct.Mapper;
+import org.mapstruct.Mapping;
 import org.mapstruct.factory.Mappers;
 
 import java.util.List;
@@ -36,6 +37,7 @@ public interface CommandConverter {
 
     CommandDTO fromReq2DTO(CommandReq commandReq);
 
+    @Mapping(target = "installed", defaultValue = "false")
     ServiceCommandDTO fromServiceReq2DTO(ServiceCommandReq req);
 
     List<ServiceCommandDTO> fromServiceReq2DTO(List<ServiceCommandReq> reqs);

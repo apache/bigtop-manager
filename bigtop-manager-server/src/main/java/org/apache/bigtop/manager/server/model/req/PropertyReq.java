@@ -22,6 +22,7 @@ import org.apache.bigtop.manager.server.enums.PropertyAction;
 
 import lombok.Data;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 
 @Data
@@ -34,6 +35,7 @@ public class PropertyReq {
 
     private String desc;
 
+    @Valid
     private AttrsReq attrs;
 
     /**

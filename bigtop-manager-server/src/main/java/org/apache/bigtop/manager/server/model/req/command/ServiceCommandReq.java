@@ -18,7 +18,6 @@
  */
 package org.apache.bigtop.manager.server.model.req.command;
 
-import org.apache.bigtop.manager.server.config.CommandGroupSequenceProvider;
 import org.apache.bigtop.manager.server.model.req.ComponentHostReq;
 import org.apache.bigtop.manager.server.model.req.ServiceConfigReq;
 
@@ -26,7 +25,6 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import java.util.List;
 
@@ -39,11 +37,9 @@ public class ServiceCommandReq {
     @Schema(description = "Whether the service is already installed", example = "false")
     private Boolean installed;
 
-    @NotEmpty(groups = {CommandGroupSequenceProvider.ServiceInstallCommandGroup.class})
     @Schema(description = "Components for service on each hosts")
-    private List<@Valid ComponentHostReq> componentHosts;
+    private List<@NotNull @Valid ComponentHostReq> componentHosts;
 
-    @NotEmpty(groups = {CommandGroupSequenceProvider.ServiceInstallCommandGroup.class})
     @Schema(description = "Configs for service")
-    private List<@Valid ServiceConfigReq> configs;
+    private List<@NotNull @Valid ServiceConfigReq> configs;
 }
