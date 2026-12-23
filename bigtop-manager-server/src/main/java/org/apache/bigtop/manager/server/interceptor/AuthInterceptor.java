@@ -39,7 +39,7 @@ public class AuthInterceptor implements HandlerInterceptor {
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler)
             throws Exception {
-        ResponseEntity<?> responseEntity = tokenAuthenticator.authenticate(request);
+        ResponseEntity<?> responseEntity = checkAuthenticated(request);
         if (responseEntity == null && checkPermission()) {
             return HandlerInterceptor.super.preHandle(request, response, handler);
         } else {
@@ -66,6 +66,10 @@ public class AuthInterceptor implements HandlerInterceptor {
 
     private void clearStatus() {
         SessionUserHolder.clear();
+    }
+
+    private ResponseEntity<?> checkAuthenticated(HttpServletRequest request) {
+        return tokenAuthenticator.authenticate(request);
     }
 
     private Boolean checkPermission() {
