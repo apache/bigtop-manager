@@ -26,6 +26,8 @@ import org.apache.bigtop.manager.server.model.req.command.ComponentCommandReq;
 import org.apache.bigtop.manager.server.model.req.command.HostCommandReq;
 import org.apache.bigtop.manager.server.model.req.command.ServiceCommandReq;
 
+import org.apache.commons.collections4.CollectionUtils;
+
 import org.hibernate.validator.group.GroupSequenceProvider;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
@@ -60,15 +62,15 @@ public class CommandReq {
 
     @NotEmpty(groups = {CommandGroupSequenceProvider.HostCommandGroup.class})
     @Schema(description = "Command details for host level command")
-    private List<@Valid HostCommandReq> hostCommands;
+    private List<@NotNull @Valid HostCommandReq> hostCommands;
 
     @NotEmpty(groups = {CommandGroupSequenceProvider.ServiceCommandGroup.class})
     @Schema(description = "Command details for service level command")
-    private List<@Valid ServiceCommandReq> serviceCommands;
+    private List<@NotNull @Valid ServiceCommandReq> serviceCommands;
 
     @NotEmpty(groups = {CommandGroupSequenceProvider.ComponentCommandGroup.class})
     @Schema(description = "Command details for component level command")
-    private List<@Valid ComponentCommandReq> componentCommands;
+    private List<@NotNull @Valid ComponentCommandReq> componentCommands;
 
     @JsonIgnore
     @Schema(hidden = true)
@@ -76,10 +78,7 @@ public class CommandReq {
             message = "Service add command requires non-empty componentHosts",
             groups = {CommandGroupSequenceProvider.ServiceAddCommandGroup.class})
     public boolean isServiceAddValid() {
-        if (serviceCommands == null || serviceCommands.isEmpty()) {
-            return true;
-        }
-        return serviceCommands.stream()
+        return CollectionUtils.emptyIfNull(serviceCommands).stream()
                 .allMatch(sc -> sc != null
                         && (Boolean.TRUE.equals(sc.getInstalled())
                                 || (sc.getComponentHosts() != null

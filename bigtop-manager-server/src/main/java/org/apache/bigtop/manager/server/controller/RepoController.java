@@ -36,6 +36,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
 import java.util.List;
 
 @Validated
@@ -55,7 +56,7 @@ public class RepoController {
 
     @Operation(summary = "update", description = "Update repos")
     @PutMapping
-    public ResponseEntity<List<RepoVO>> update(@RequestBody List<@Valid RepoReq> repoReqList) {
+    public ResponseEntity<List<RepoVO>> update(@RequestBody List<@NotNull @Valid RepoReq> repoReqList) {
         return ResponseEntity.success(repoService.update(RepoConverter.INSTANCE.fromReq2DTO(repoReqList)));
     }
 }

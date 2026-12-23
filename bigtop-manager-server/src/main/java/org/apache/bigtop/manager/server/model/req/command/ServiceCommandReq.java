@@ -38,8 +38,8 @@ public class ServiceCommandReq {
     private Boolean installed;
 
     @Schema(description = "Components for service on each hosts")
-    private List<@Valid ComponentHostReq> componentHosts;
+    private List<@NotNull @Valid ComponentHostReq> componentHosts;
 
     @Schema(description = "Configs for service")
-    private List<@Valid ServiceConfigReq> configs;
+    private List<@NotNull @Valid ServiceConfigReq> configs;
 }

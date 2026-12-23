@@ -20,6 +20,7 @@ package org.apache.bigtop.manager.server.model.req;
 
 import org.apache.bigtop.manager.common.enums.Command;
 import org.apache.bigtop.manager.server.enums.CommandLevel;
+import org.apache.bigtop.manager.server.model.converter.CommandConverter;
 import org.apache.bigtop.manager.server.model.req.command.ClusterCommandReq;
 import org.apache.bigtop.manager.server.model.req.command.ComponentCommandReq;
 import org.apache.bigtop.manager.server.model.req.command.HostCommandReq;
@@ -28,12 +29,21 @@ import org.apache.bigtop.manager.server.model.req.command.ServiceCommandReq;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import jakarta.validation.ValidatorFactory;
+import java.util.Arrays;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -77,6 +87,50 @@ class CommandValidationTest {
         assertFalse(validator.validate(invalidConfig).isEmpty());
     }
 
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "hostCommands[0].<list element> | {\"command\":\"start\",\"commandLevel\":\"host\",\"hostCommands\":[null]}",
+                "serviceCommands[0].<list element> | {\"command\":\"start\",\"commandLevel\":\"service\",\"serviceCommands\":[null]}",
+                "componentCommands[0].<list element> | {\"command\":\"start\",\"commandLevel\":\"component\",\"componentCommands\":[null]}",
+                "serviceCommands[0].componentHosts[0].<list element> | {\"command\":\"add\",\"commandLevel\":\"service\",\"serviceCommands\":[{\"serviceName\":\"zookeeper\",\"componentHosts\":[null]}]}",
+                "serviceCommands[0].configs[0].<list element> | {\"command\":\"start\",\"commandLevel\":\"service\",\"serviceCommands\":[{\"serviceName\":\"zookeeper\",\"configs\":[null]}]}",
+                "serviceCommands[0].configs[0].properties[0].<list element> | {\"command\":\"start\",\"commandLevel\":\"service\",\"serviceCommands\":[{\"serviceName\":\"zookeeper\",\"configs\":[{\"properties\":[null]}]}]}"
+            })
+    void commandRejectsNullElementsInCascadedLists(String path, String json) throws Exception {
+        CommandReq command = new ObjectMapper().readValue(json, CommandReq.class);
+        assertTrue(validator.validate(command).stream()
+                .anyMatch(violation -> violation.getPropertyPath().toString().equals(path)));
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "{\"name\":\"zoo.cfg\"} | false",
+                "{\"name\":\"zoo.cfg\",\"properties\":null} | false",
+                "{\"name\":\"zoo.cfg\",\"properties\":[]} | true"
+            })
+    void serviceAddCommandRequiresPropertiesForSuppliedConfig(String config, boolean valid) throws Exception {
+        CommandReq command = new ObjectMapper()
+                .readValue(
+                        """
+                {"command":"add","commandLevel":"service","serviceCommands":[
+                  {"serviceName":"zookeeper",
+                   "componentHosts":[{"componentName":"zookeeper_server","hostnames":["host1"]}],
+                   "configs":[%s]}]}
+                """
+                                .formatted(config),
+                        CommandReq.class);
+
+        assertEquals(
+                valid ? List.of() : List.of("serviceCommands[0].configs[0].properties"),
+                validator.validate(command).stream()
+                        .map(violation -> violation.getPropertyPath().toString())
+                        .toList());
+    }
+
     @Test
     void serviceAddCommandRequiresComponentHostsForUninstalledServices() {
         ComponentHostReq compHost = new ComponentHostReq();
@@ -93,6 +147,11 @@ class CommandValidationTest {
         installReq.setCommandLevel(CommandLevel.SERVICE);
         installReq.setServiceCommands(List.of(validInstall));
         assertTrue(validator.validate(installReq).isEmpty());
+        assertFalse(CommandConverter.INSTANCE
+                .fromReq2DTO(installReq)
+                .getServiceCommands()
+                .get(0)
+                .getInstalled());
 
         ServiceCommandReq missingComponentHosts = new ServiceCommandReq();
         missingComponentHosts.setServiceName("zookeeper");
@@ -174,7 +233,105 @@ class CommandValidationTest {
         commandReq.setClusterCommand(clusterCommand);
         assertFalse(validator.validate(commandReq).isEmpty());
 
-        clusterCommand.setHosts(List.of(new HostReq()));
+        HostProvisionReq host = new HostProvisionReq();
+        host.setHostnames(List.of("host1"));
+        clusterCommand.setHosts(List.of(host));
         assertTrue(validator.validate(commandReq).isEmpty());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "{\"installed\":null}", "{\"installed\":false}", "{\"installed\":true}"})
+    void serviceInstalledIsNormalizedByBothMappingPaths(String json) throws Exception {
+        ServiceCommandReq service = new ObjectMapper().readValue(json, ServiceCommandReq.class);
+        boolean expected = Boolean.TRUE.equals(service.getInstalled());
+        assertEquals(
+                expected, CommandConverter.INSTANCE.fromServiceReq2DTO(service).getInstalled());
+
+        CommandReq command = new CommandReq();
+        command.setServiceCommands(List.of(service));
+        assertEquals(
+                expected,
+                CommandConverter.INSTANCE
+                        .fromReq2DTO(command)
+                        .getServiceCommands()
+                        .get(0)
+                        .getInstalled());
+    }
+
+    @Test
+    void clusterCreationRejectsMissingEmptyAndBlankHostnames() {
+        ClusterCommandReq cluster = new ClusterCommandReq();
+        cluster.setName("c1");
+        cluster.setDisplayName("Cluster 1");
+        cluster.setType(1);
+        HostProvisionReq host = new HostProvisionReq();
+        cluster.setHosts(List.of(host));
+        CommandReq command = new CommandReq();
+        command.setCommand(Command.ADD);
+        command.setCommandLevel(CommandLevel.CLUSTER);
+        command.setClusterCommand(cluster);
+
+        for (List<String> hostnames :
+                Arrays.<List<String>>asList(null, List.of(), List.of(""), List.of(" "), Arrays.asList((String) null))) {
+            host.setHostnames(hostnames);
+            assertTrue(validator.validate(command).stream().anyMatch(violation -> {
+                String path = violation.getPropertyPath().toString();
+                return path.equals("clusterCommand.hosts[0].hostnames")
+                        || path.startsWith("clusterCommand.hosts[0].hostnames[");
+            }));
+        }
+        host.setHostnames(List.of("host1"));
+        assertTrue(validator.validate(command).isEmpty());
+    }
+
+    @Test
+    void clusterCreationCascadesProvisionRequestValidation() throws Exception {
+        CommandReq command = new ObjectMapper()
+                .readValue(
+                        """
+                {"command":"add","commandLevel":"cluster","clusterCommand":
+                  {"name":"c1","displayName":"Cluster 1","type":1,"hosts":[{}]}}
+                """,
+                        CommandReq.class);
+        assertTrue(validator.validate(command).stream()
+                .anyMatch(violation ->
+                        violation.getPropertyPath().toString().equals("clusterCommand.hosts[0].hostnames")));
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    void hostCommandsMustBeNonEmptyInTheDefaultSequence(List<HostCommandReq> hostCommands) {
+        CommandReq command = new CommandReq();
+        command.setCommand(Command.ADD);
+        command.setCommandLevel(CommandLevel.HOST);
+        command.setHostCommands(hostCommands);
+        assertEquals(
+                List.of("hostCommands"),
+                validator.validate(command).stream()
+                        .map(violation -> violation.getPropertyPath().toString())
+                        .toList());
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = Command.class,
+            names = {"ADD", "START", "STOP", "RESTART"})
+    void hostCommandRejectsInvalidHostnames(Command operation) {
+        HostCommandReq host = new HostCommandReq();
+        CommandReq command = new CommandReq();
+        command.setCommand(operation);
+        command.setCommandLevel(CommandLevel.HOST);
+        command.setHostCommands(List.of(host));
+
+        for (List<String> hostnames : Arrays.<List<String>>asList(
+                null, List.of(), List.of(""), List.of("host1", " "), Arrays.asList((String) null))) {
+            host.setHostnames(hostnames);
+            assertTrue(validator.validate(command).stream().anyMatch(violation -> {
+                String path = violation.getPropertyPath().toString();
+                return path.equals("hostCommands[0].hostnames") || path.startsWith("hostCommands[0].hostnames[");
+            }));
+        }
+        host.setHostnames(List.of("host1"));
+        assertTrue(validator.validate(command).isEmpty());
     }
 }

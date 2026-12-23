@@ -18,7 +18,7 @@
  */
 package org.apache.bigtop.manager.server.model.req.command;
 
-import org.apache.bigtop.manager.server.model.req.HostReq;
+import org.apache.bigtop.manager.server.model.req.HostProvisionReq;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
@@ -53,5 +53,5 @@ public class ClusterCommandReq {
 
     @NotEmpty
     @Schema(description = "Hosts info for this cluster")
-    private List<@Valid HostReq> hosts;
+    private List<@NotNull @Valid HostProvisionReq> hosts;
 }

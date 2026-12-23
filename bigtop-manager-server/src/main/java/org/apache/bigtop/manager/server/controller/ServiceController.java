@@ -48,6 +48,7 @@ import lombok.extern.slf4j.Slf4j;
 
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
 import java.util.List;
 
 @Slf4j
@@ -113,7 +114,9 @@ public class ServiceController {
     @Operation(summary = "update service configs", description = "Update service configs")
     @PostMapping("/{id}/configs")
     public ResponseEntity<List<ServiceConfigVO>> updateConf(
-            @PathVariable Long clusterId, @PathVariable Long id, @RequestBody List<@Valid ServiceConfigReq> reqs) {
+            @PathVariable Long clusterId,
+            @PathVariable Long id,
+            @RequestBody List<@NotNull @Valid ServiceConfigReq> reqs) {
         return ResponseEntity.success(serviceService.updateConf(clusterId, id, reqs));
     }
 
