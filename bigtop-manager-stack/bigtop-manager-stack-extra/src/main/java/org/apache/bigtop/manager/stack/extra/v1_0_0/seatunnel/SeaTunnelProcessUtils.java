@@ -25,7 +25,6 @@ import org.apache.commons.lang3.StringUtils;
 
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -35,15 +34,14 @@ import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-@Slf4j
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class SeaTunnelProcessUtils {
 
     private static final Pattern PS_LINE_PATTERN = Pattern.compile("^\\s*(\\d+)\\s+(.+)$");
+    private static final String SERVER_MAIN = "org.apache.seatunnel.core.starter.seatunnel.SeaTunnelServer";
 
     /**
-     * Find SeaTunnel process IDs whose full command line matches the service home path and role token
-     * with path/token boundaries without invoking a shell.
+     * Find JVMs launched by seatunnel-cluster.sh for the given installation and role.
      *
      * @param serviceHome SeaTunnel installation directory path
      * @param role SeaTunnel node role token (e.g. {@code master} or {@code worker})
@@ -58,16 +56,13 @@ final class SeaTunnelProcessUtils {
         if (normalizedHome.length() > 1) {
             normalizedHome = StringUtils.stripEnd(normalizedHome, "/");
         }
-        Pattern homePattern = Pattern.compile("(^|[\\s=:'\",])" + Pattern.quote(normalizedHome) + "($|[\\s/:'\",])");
-        Pattern rolePattern = Pattern.compile("(^|[\\s=:'\",])" + Pattern.quote(role.trim()) + "($|[\\s:'\",])");
+        String classPath = normalizedHome + "/lib/*:" + normalizedHome + "/starter/seatunnel-starter.jar";
+        String expectedRole = role.trim();
 
         ShellResult result = ShellExecutor.execCommand(Arrays.asList("ps", "-eww", "-o", "pid=,args="));
         if (result.getExitCode() != 0) {
-            log.warn(
-                    "Failed to list processes via ps, exitCode: {}, errMsg: {}",
-                    result.getExitCode(),
-                    result.getErrMsg());
-            return Collections.emptyList();
+            throw new IOException("Failed to list SeaTunnel processes via ps (exit code " + result.getExitCode() + "): "
+                    + result.getErrMsg());
         }
         if (result.getOutput() == null) {
             return Collections.emptyList();
@@ -83,11 +78,32 @@ final class SeaTunnelProcessUtils {
             if (currentPid.equals(pid)) {
                 continue;
             }
-            String args = matcher.group(2);
-            if (homePattern.matcher(args).find() && rolePattern.matcher(args).find()) {
+            if (matchesServer(matcher.group(2), classPath, expectedRole)) {
                 pids.add(pid);
             }
         }
         return pids;
+    }
+
+    private static boolean matchesServer(String commandLine, String classPath, String role) {
+        List<String> args = Arrays.asList(commandLine.strip().split("\\s+"));
+        String executable = args.get(0);
+        if (!executable.equals("java") && !executable.endsWith("/java")) {
+            return false;
+        }
+
+        int cp = args.indexOf("-cp");
+        if (cp < 1
+                || args.size() < cp + 5
+                || !classPath.equals(args.get(cp + 1))
+                || !SERVER_MAIN.equals(args.get(cp + 2))) {
+            return false;
+        }
+
+        List<String> serverArgs = args.subList(cp + 3, args.size());
+        if (serverArgs.get(0).equals("-d") || serverArgs.get(0).equals("--daemon")) {
+            serverArgs = serverArgs.subList(1, serverArgs.size());
+        }
+        return serverArgs.equals(List.of("-r", role)) || serverArgs.equals(List.of("--role", role));
     }
 }

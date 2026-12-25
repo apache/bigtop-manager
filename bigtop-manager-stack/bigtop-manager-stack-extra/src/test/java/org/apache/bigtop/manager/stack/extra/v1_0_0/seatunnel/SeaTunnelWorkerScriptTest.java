@@ -81,8 +81,11 @@ public class SeaTunnelWorkerScriptTest {
         when(params.serviceHome()).thenReturn("/opt/services/seatunnel");
         when(params.user()).thenReturn("seatunnel");
 
-        String psOutput = "  1234 java -cp /opt/services/seatunnel/lib/* org.apache.seatunnel.Master -r master\n"
-                + "  5678 java -cp /opt/services/seatunnel/lib/* org.apache.seatunnel.Worker -r worker\n";
+        String serverCommand = "-cp /opt/services/seatunnel/lib/*:"
+                + "/opt/services/seatunnel/starter/seatunnel-starter.jar "
+                + "org.apache.seatunnel.core.starter.seatunnel.SeaTunnelServer";
+        String psOutput = "  1234 java -Dlabel=worker " + serverCommand + " -d -r master\n" + "  5678 java "
+                + serverCommand + " -d -r worker\n";
 
         try (MockedStatic<ShellExecutor> shellMock = mockStatic(ShellExecutor.class);
                 MockedStatic<LinuxOSUtils> osMock = mockStatic(LinuxOSUtils.class)) {

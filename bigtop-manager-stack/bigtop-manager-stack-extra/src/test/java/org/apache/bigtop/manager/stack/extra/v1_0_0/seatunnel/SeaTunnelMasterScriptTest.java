@@ -40,6 +40,10 @@ import static org.mockito.Mockito.when;
 
 public class SeaTunnelMasterScriptTest {
 
+    private static final String SERVER_COMMAND = "-cp /opt/services/seatunnel/lib/*:"
+            + "/opt/services/seatunnel/starter/seatunnel-starter.jar "
+            + "org.apache.seatunnel.core.starter.seatunnel.SeaTunnelServer";
+
     private final SeaTunnelMasterScript seaTunnelMasterScript = new SeaTunnelMasterScript();
 
     @Test
@@ -83,8 +87,8 @@ public class SeaTunnelMasterScriptTest {
         when(params.serviceHome()).thenReturn("/opt/services/seatunnel");
         when(params.user()).thenReturn("seatunnel");
 
-        String psOutput = "  1234 java -cp /opt/services/seatunnel/lib/* org.apache.seatunnel.Master -r master\n"
-                + "  5678 java -cp /opt/services/seatunnel/lib/* org.apache.seatunnel.Worker -r worker\n";
+        String psOutput = "  1234 java " + SERVER_COMMAND + " -d -r master\n" + "  5678 java -Dlabel=master "
+                + SERVER_COMMAND + " -d -r worker\n";
 
         try (MockedStatic<ShellExecutor> shellMock = mockStatic(ShellExecutor.class);
                 MockedStatic<LinuxOSUtils> osMock = mockStatic(LinuxOSUtils.class)) {
@@ -112,12 +116,14 @@ public class SeaTunnelMasterScriptTest {
     @Test
     public void testFindPidsBoundaryMatching() throws IOException {
         String currentPid = String.valueOf(ProcessHandle.current().pid());
-        String psOutput = "  1234 java -cp /opt/services/seatunnel/lib/* -r master\n"
-                + "  " + currentPid + " java -cp /opt/services/seatunnel/lib/* -r master\n"
+        String psOutput = "  1234 /usr/bin/java " + SERVER_COMMAND + " --daemon --role master\n"
+                + "  " + currentPid + " java " + SERVER_COMMAND + " -d -r master\n"
                 + "  2345 tail -f /opt/services/seatunnel/logs/master.log\n"
-                + "  3456 java -cp /opt/services/seatunnel-v2/lib/* -r master\n"
-                + "  5678 java -cp /opt/services/seatunnel/lib/* -r worker\n"
-                + "  invalid java -cp /opt/services/seatunnel/lib/* -r master\n";
+                + "  3456 java " + SERVER_COMMAND.replace("/seatunnel/", "/seatunnel-v2/") + " -r master\n"
+                + "  4567 bash /opt/services/seatunnel/bin/seatunnel-cluster.sh -d -r master\n"
+                + "  5678 java " + SERVER_COMMAND + " -r worker\n"
+                + "  6789 java -Dlabel=master " + SERVER_COMMAND + " -d -r master_and_worker\n"
+                + "  invalid java " + SERVER_COMMAND + " -r master\n";
         try (MockedStatic<ShellExecutor> shellMock = mockStatic(ShellExecutor.class)) {
             shellMock
                     .when(() -> ShellExecutor.execCommand(Arrays.asList("ps", "-eww", "-o", "pid=,args=")))
@@ -128,6 +134,19 @@ public class SeaTunnelMasterScriptTest {
             assertTrue(SeaTunnelProcessUtils.findPids(" ", "master").isEmpty());
             assertTrue(SeaTunnelProcessUtils.findPids("/opt/services/seatunnel", " ")
                     .isEmpty());
+        }
+    }
+
+    @Test
+    public void testFindPidsReportsPsFailure() {
+        try (MockedStatic<ShellExecutor> shellMock = mockStatic(ShellExecutor.class)) {
+            shellMock
+                    .when(() -> ShellExecutor.execCommand(Arrays.asList("ps", "-eww", "-o", "pid=,args=")))
+                    .thenReturn(new ShellResult(1, "", "permission denied"));
+
+            IOException failure = assertThrows(
+                    IOException.class, () -> SeaTunnelProcessUtils.findPids("/opt/services/seatunnel", "master"));
+            assertTrue(failure.getMessage().contains("permission denied"));
         }
     }
 }
