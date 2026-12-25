@@ -19,6 +19,7 @@
 package org.apache.bigtop.manager.common.utils;
 
 import java.net.InetAddress;
+import java.net.URI;
 import java.net.UnknownHostException;
 
 public class NetUtils {
@@ -51,6 +52,22 @@ public class NetUtils {
         } catch (UnknownHostException e) {
             return "localhost";
         }
+    }
+
+    public static boolean isValidHttpUrl(String url) {
+        if (url == null || url.isBlank()) {
+            return false;
+        }
+        URI uri;
+        try {
+            uri = URI.create(url);
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+        String scheme = uri.getScheme();
+        return ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))
+                && uri.getHost() != null
+                && !uri.getHost().isBlank();
     }
 
     private static InetAddress getLocalAddress() throws UnknownHostException {

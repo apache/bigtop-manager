@@ -25,6 +25,8 @@ import java.net.InetAddress;
 import java.net.UnknownHostException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
@@ -116,5 +118,21 @@ public class NetUtilsTest {
             String hostnameSecondCall = NetUtils.getHostname();
             assertEquals("my-hostname", hostnameSecondCall);
         }
+    }
+
+    @Test
+    public void testIsValidHttpUrl() {
+        assertTrue(NetUtils.isValidHttpUrl("http://example.com"));
+        assertTrue(NetUtils.isValidHttpUrl("https://repo.example.com:8443/bigtop/3.3.0"));
+        assertTrue(NetUtils.isValidHttpUrl("HTTP://127.0.0.1/repo"));
+
+        assertFalse(NetUtils.isValidHttpUrl(null));
+        assertFalse(NetUtils.isValidHttpUrl(""));
+        assertFalse(NetUtils.isValidHttpUrl("   "));
+        assertFalse(NetUtils.isValidHttpUrl("file:///etc/passwd"));
+        assertFalse(NetUtils.isValidHttpUrl("ftp://example.com/repo"));
+        assertFalse(NetUtils.isValidHttpUrl("http:///no-host"));
+        assertFalse(NetUtils.isValidHttpUrl("http://bad host/repo"));
+        assertFalse(NetUtils.isValidHttpUrl("not a url"));
     }
 }

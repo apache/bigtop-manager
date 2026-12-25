@@ -29,7 +29,7 @@ import org.apache.bigtop.manager.stack.core.utils.linux.LinuxOSUtils;
 import com.google.auto.service.AutoService;
 import lombok.extern.slf4j.Slf4j;
 
-import java.text.MessageFormat;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Properties;
@@ -37,6 +37,8 @@ import java.util.Properties;
 @Slf4j
 @AutoService(Script.class)
 public class SeaTunnelWorkerScript extends AbstractServerScript {
+
+    private static final String ROLE = "worker";
 
     @Override
     public ShellResult add(Params params) {
@@ -57,9 +59,16 @@ public class SeaTunnelWorkerScript extends AbstractServerScript {
     public ShellResult start(Params params) {
         configure(params);
         SeaTunnelParams seatunnelParams = (SeaTunnelParams) params;
-        String cmd = MessageFormat.format("{0}/bin/seatunnel-cluster.sh -d -r worker", seatunnelParams.serviceHome());
+        List<String> cmd = Arrays.asList(
+                "sudo",
+                "-u",
+                LinuxOSUtils.getTenant(seatunnelParams.user()),
+                seatunnelParams.serviceHome() + "/bin/seatunnel-cluster.sh",
+                "-d",
+                "-r",
+                ROLE);
         try {
-            ShellResult shellResult = LinuxOSUtils.sudoExecCmd(cmd, seatunnelParams.user());
+            ShellResult shellResult = ShellExecutor.execCommand(cmd);
             if (shellResult.getExitCode() != 0) {
                 throw new StackException("Failed to start seatunnel worker: {0}", shellResult.getErrMsg());
             }
@@ -83,11 +92,20 @@ public class SeaTunnelWorkerScript extends AbstractServerScript {
     @Override
     public ShellResult stop(Params params) {
         SeaTunnelParams seatunnelParams = (SeaTunnelParams) params;
-        String cmd = MessageFormat.format(
-                "ps -ef | grep -v grep | grep {0} | grep worker | cut -d' ' -f2 | xargs kill -9",
-                seatunnelParams.serviceHome());
+        String serviceHome = seatunnelParams.serviceHome();
         try {
-            return LinuxOSUtils.sudoExecCmd(cmd, seatunnelParams.user());
+            List<String> pids = SeaTunnelProcessUtils.findPids(serviceHome, ROLE);
+            if (pids.isEmpty()) {
+                return ShellResult.success();
+            }
+            List<String> cmd = new ArrayList<>();
+            cmd.add("sudo");
+            cmd.add("-u");
+            cmd.add(LinuxOSUtils.getTenant(seatunnelParams.user()));
+            cmd.add("kill");
+            cmd.add("-9");
+            cmd.addAll(pids);
+            return ShellExecutor.execCommand(cmd);
         } catch (Exception e) {
             throw new StackException(e);
         }
@@ -96,12 +114,10 @@ public class SeaTunnelWorkerScript extends AbstractServerScript {
     @Override
     public ShellResult status(Params params) {
         SeaTunnelParams seatunnelParams = (SeaTunnelParams) params;
-        String cmd =
-                MessageFormat.format("ps -ef | grep -v grep | grep {0} | grep worker", seatunnelParams.serviceHome());
+        String serviceHome = seatunnelParams.serviceHome();
         try {
-            List<String> builderParameters = Arrays.asList("sh", "-c", cmd);
-            ShellResult result = ShellExecutor.execCommand(builderParameters);
-            if (result.getExitCode() == 0) {
+            List<String> pids = SeaTunnelProcessUtils.findPids(serviceHome, ROLE);
+            if (!pids.isEmpty()) {
                 return ShellResult.success();
             } else {
                 return new ShellResult(-1, "", "SeaTunnel worker is not running");

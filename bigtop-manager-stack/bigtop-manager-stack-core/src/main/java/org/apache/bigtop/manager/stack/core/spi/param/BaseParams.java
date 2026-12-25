@@ -20,12 +20,14 @@ package org.apache.bigtop.manager.stack.core.spi.param;
 
 import org.apache.bigtop.manager.common.utils.NetUtils;
 import org.apache.bigtop.manager.common.utils.os.OSDetection;
+import org.apache.bigtop.manager.common.utils.os.PosixUtils;
 import org.apache.bigtop.manager.grpc.payload.ComponentCommandPayload;
 import org.apache.bigtop.manager.grpc.pojo.PackageInfo;
 import org.apache.bigtop.manager.grpc.pojo.PackageSpecificInfo;
 import org.apache.bigtop.manager.grpc.pojo.RepoInfo;
 import org.apache.bigtop.manager.grpc.pojo.TemplateInfo;
 import org.apache.bigtop.manager.stack.core.annotations.GlobalParams;
+import org.apache.bigtop.manager.stack.core.exception.StackException;
 import org.apache.bigtop.manager.stack.core.utils.LocalSettings;
 
 import lombok.NoArgsConstructor;
@@ -195,18 +197,24 @@ public abstract class BaseParams implements Params {
 
     @Override
     public String javaHome() {
-        String root = LocalSettings.cluster().getRootDir();
-        return MessageFormat.format("{0}/dependencies/jdk", root);
+        return MessageFormat.format("{0}/dependencies/jdk", validatedRootDir());
     }
 
     @Override
     public String stackHome() {
-        String root = LocalSettings.cluster().getRootDir();
-        return MessageFormat.format("{0}/services", root);
+        return MessageFormat.format("{0}/services", validatedRootDir());
     }
 
     @Override
     public String serviceHome() {
         return MessageFormat.format("{0}/{1}", stackHome(), getServiceName());
+    }
+
+    private String validatedRootDir() {
+        String root = LocalSettings.cluster().getRootDir();
+        if (!PosixUtils.isSafeAbsolutePath(root)) {
+            throw new StackException("Invalid cluster rootDir: {0}", root);
+        }
+        return root;
     }
 }

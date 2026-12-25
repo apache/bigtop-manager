@@ -18,12 +18,15 @@
  */
 package org.apache.bigtop.manager.server.model.req.command;
 
+import org.apache.bigtop.manager.common.utils.os.PosixUtils;
 import org.apache.bigtop.manager.server.config.CommandGroupSequenceProvider;
 import org.apache.bigtop.manager.server.model.req.HostReq;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import java.util.List;
@@ -54,4 +57,18 @@ public class ClusterCommandReq {
     @NotEmpty(groups = {CommandGroupSequenceProvider.ClusterCommandGroup.class})
     @Schema(description = "Hosts info for this cluster")
     private List<HostReq> hosts;
+
+    @JsonIgnore
+    @Schema(hidden = true)
+    @AssertTrue(message = "Invalid cluster rootDir")
+    public boolean isRootDirValid() {
+        return rootDir == null || PosixUtils.isSafeAbsolutePath(rootDir);
+    }
+
+    @JsonIgnore
+    @Schema(hidden = true)
+    @AssertTrue(message = "Invalid cluster userGroup")
+    public boolean isUserGroupValid() {
+        return userGroup == null || PosixUtils.isValidAccountName(userGroup);
+    }
 }

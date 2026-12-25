@@ -51,6 +51,7 @@ public class CommandReq {
     @NotNull @Schema(example = "cluster")
     private CommandLevel commandLevel;
 
+    @Valid
     @Schema(description = "Command details for cluster level command")
     private ClusterCommandReq clusterCommand;
 
