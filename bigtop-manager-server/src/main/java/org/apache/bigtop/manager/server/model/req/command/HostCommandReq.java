@@ -21,13 +21,16 @@ package org.apache.bigtop.manager.server.model.req.command;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
 import java.util.List;
 
 @Data
 public class HostCommandReq {
 
+    @NotEmpty
     @Schema(example = "[host1, host2]")
-    private List<String> hostnames;
+    private List<@NotBlank String> hostnames;
 
     @Schema(example = "/opt")
     private String agentDir;

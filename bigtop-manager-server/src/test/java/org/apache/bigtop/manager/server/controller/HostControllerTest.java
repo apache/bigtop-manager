@@ -19,6 +19,8 @@
 package org.apache.bigtop.manager.server.controller;
 
 import org.apache.bigtop.manager.dao.query.HostQuery;
+import org.apache.bigtop.manager.server.enums.ResponseStatus;
+import org.apache.bigtop.manager.server.exception.GlobalExceptionHandler;
 import org.apache.bigtop.manager.server.model.dto.HostDTO;
 import org.apache.bigtop.manager.server.model.req.HostReq;
 import org.apache.bigtop.manager.server.model.vo.HostVO;
@@ -27,15 +29,30 @@ import org.apache.bigtop.manager.server.service.HostService;
 import org.apache.bigtop.manager.server.utils.MessageSourceUtils;
 import org.apache.bigtop.manager.server.utils.ResponseEntity;
 
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
+import org.springframework.validation.beanvalidation.MethodValidationPostProcessor;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -43,10 +60,15 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 @ExtendWith(MockitoExtension.class)
 class HostControllerTest {
+
+    private static final LocalValidatorFactoryBean VALIDATOR = new LocalValidatorFactoryBean();
 
     @Mock
     private HostService hostService;
@@ -55,6 +77,16 @@ class HostControllerTest {
     private HostController hostController;
 
     private MockedStatic<MessageSourceUtils> mockedMessageSourceUtils;
+
+    @BeforeAll
+    static void initializeValidator() {
+        VALIDATOR.afterPropertiesSet();
+    }
+
+    @AfterAll
+    static void closeValidator() {
+        VALIDATOR.close();
+    }
 
     @BeforeEach
     void setUp() {
@@ -124,6 +156,66 @@ class HostControllerTest {
 
         assertTrue(response.isSuccess());
         assertTrue(response.getData());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/hosts", "/hosts/install-dependencies"})
+    void hostProvisioningRejectsEmptyRequestsAndInvalidHostnames(String endpoint) throws Exception {
+        MockMvc mvc = mockMvc();
+        boolean batch = endpoint.endsWith("/install-dependencies");
+
+        for (String payload : List.of(
+                "{}",
+                "{\"hostnames\":null}",
+                "{\"hostnames\":[]}",
+                "{\"hostnames\":[null]}",
+                "{\"hostnames\":[\"\"]}",
+                "{\"hostnames\":[\" \"]}")) {
+            assertResponseCode(
+                    mvc, post(endpoint), batch ? "[" + payload + "]" : payload, ResponseStatus.PARAMETER_ERROR);
+        }
+        if (batch) {
+            assertResponseCode(mvc, post(endpoint), "[]", ResponseStatus.PARAMETER_ERROR);
+            assertResponseCode(mvc, post(endpoint), "[null]", ResponseStatus.PARAMETER_ERROR);
+            assertResponseCode(mvc, post(endpoint), "[{\"hostnames\":[\"host1\"]},{}]", ResponseStatus.PARAMETER_ERROR);
+        }
+        verifyNoInteractions(hostService);
+
+        for (String payload : List.of("{\"hostnames\":[\"host1\"]}")) {
+            assertResponseCode(mvc, post(endpoint), batch ? "[" + payload + "]" : payload, ResponseStatus.SUCCESS);
+        }
+    }
+
+    @Test
+    void partialUpdateDoesNotRequireHostnames() throws Exception {
+        MockMvc mvc = mockMvc();
+        assertResponseCode(mvc, put("/hosts/1"), "{\"desc\":\"updated\"}", ResponseStatus.SUCCESS);
+    }
+
+    private MockMvc mockMvc() {
+        MethodValidationPostProcessor processor = new MethodValidationPostProcessor();
+        processor.setValidator(VALIDATOR);
+        processor.setProxyTargetClass(true);
+        processor.afterPropertiesSet();
+        Object controller = processor.postProcessAfterInitialization(hostController, "hostController");
+        return MockMvcBuilders.standaloneSetup(controller)
+                .setValidator(VALIDATOR)
+                .setControllerAdvice(new GlobalExceptionHandler())
+                .build();
+    }
+
+    private void assertResponseCode(
+            MockMvc mvc, MockHttpServletRequestBuilder request, String payload, ResponseStatus expected)
+            throws Exception {
+        MvcResult result = mvc.perform(
+                        request.contentType(MediaType.APPLICATION_JSON).content(payload))
+                .andReturn();
+        assertEquals(
+                expected.getCode().intValue(),
+                new ObjectMapper()
+                        .readTree(result.getResponse().getContentAsString())
+                        .get("code")
+                        .asInt());
     }
 
     @Test

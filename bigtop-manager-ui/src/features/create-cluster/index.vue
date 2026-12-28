@@ -188,8 +188,11 @@
 
   const createCluster = async () => {
     try {
-      commandRequest.value.clusterCommand = stepData.value[0] as ClusterCommandReq
-      commandRequest.value.clusterCommand.hosts = stepData.value[2]
+      commandRequest.value.clusterCommand = {
+        ...(stepData.value[0] as ClusterCommandReq),
+        type: stepData.value[0].type ?? 1,
+        hosts: stepData.value[2]
+      }
       stepData.value[stepData.value.length - 1] = await execCommand(commandRequest.value)
       return true
     } catch (error) {

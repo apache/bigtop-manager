@@ -19,6 +19,7 @@
 package org.apache.bigtop.manager.server.controller;
 
 import org.apache.bigtop.manager.dao.query.ServiceQuery;
+import org.apache.bigtop.manager.server.model.req.ServiceConfigReq;
 import org.apache.bigtop.manager.server.model.vo.PageVO;
 import org.apache.bigtop.manager.server.model.vo.ServiceVO;
 import org.apache.bigtop.manager.server.service.ServiceService;
@@ -34,6 +35,10 @@ import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
+
+import jakarta.validation.Validation;
+import java.util.Collections;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -98,5 +103,30 @@ class ServiceControllerTest {
 
         assertTrue(response.isSuccess());
         assertNull(response.getData());
+    }
+
+    @Test
+    void updateConfRequiresConfigItemsAndPropertyLists() throws NoSuchMethodException {
+        try (var factory = Validation.buildDefaultValidatorFactory()) {
+            var validator = factory.getValidator().forExecutables();
+            var method = ServiceController.class.getMethod("updateConf", Long.class, Long.class, List.class);
+            assertEquals(
+                    1,
+                    validator
+                            .validateParameters(
+                                    serviceController, method, new Object[] {1L, 1L, Collections.singletonList(null)})
+                            .size());
+
+            ServiceConfigReq config = new ServiceConfigReq();
+            Object[] args = {1L, 1L, List.of(config)};
+            var violations = validator.validateParameters(serviceController, method, args);
+            assertEquals(1, violations.size());
+            assertTrue(violations.iterator().next().getPropertyPath().toString().endsWith("[0].properties"));
+
+            config.setProperties(List.of());
+            assertTrue(validator
+                    .validateParameters(serviceController, method, args)
+                    .isEmpty());
+        }
     }
 }
